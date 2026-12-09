@@ -96,7 +96,7 @@ details.route-list { margin: 0 0 12px; background: var(--panel); border: 1px sol
 details.route-list summary { cursor: pointer; font-weight: 700; }
 details.route-list .route-body { columns: 2 380px; column-gap: 28px; font-size: 14px; }
 details.route-list h3 { font-size: 14px; margin: 10px 0 4px; break-after: avoid; }
-details.route-list ol { margin: 0 0 6px; padding-left: 22px; }
+details.route-list ol { margin: 0 0 6px; padding-left: 22px; break-inside: avoid; }
 details.route-list li, details.route-list p { break-inside: avoid; margin: 2px 0; }
 .ht-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); margin: 6px 0; }
 .ht-key strong { color: var(--text); }

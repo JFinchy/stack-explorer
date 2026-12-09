@@ -241,6 +241,11 @@
       // nowhere fully free: never cover another label, even if a chip edge is covered
       for (t = 0; t < tries.length && !placed; t++) if (!clash(tries[t][0], tries[t][1], true)) { x = tries[t][0]; y = tries[t][1]; placed = true; }
       for (var dy = hgt + 4; !placed && dy < 200; dy += hgt + 4) if (!clash(x, y + dy, true)) { y += dy; placed = true; }
+    } else {
+      // moving labels: never stack on top of a label that is still showing (e.g. DNS answer over a 429)
+      var lc = this.clashes(div, w, hgt, el);
+      for (var dy2 = 0; dy2 < 160 && lc(x, y + dy2, true); dy2 += hgt + 4) { /* step down */ }
+      if (dy2 < 160) y += dy2;
     }
     div.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px)";
     div.__box = { left: x, top: y, right: x + w, bottom: y + hgt };

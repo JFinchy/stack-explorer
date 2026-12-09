@@ -16,7 +16,8 @@ The Frontend tab animates a page from build to screen, and each visitor (Human, 
 5. Click **Attack bot (DDoS flood)**: the request turns around at **WAF and rate limiter** with 429. Change **Scenario** to the 403 and the cache-hit options.
 6. Click **Browser AI agent**: llms.txt, then the accessibility tree and WebMCP.
 7. In **Data and backend bridge**, click **Jump to Infrastructure**: you land on the Infrastructure tab's middle layer.
-8. Turn **Motion** off: static arrows show the current persona's route.
+8. Turn **Motion** off: static arrows show the current persona's route, labels do not cover each other, and **The route, step by step** lists every step in words (build, side trips, request, return, rendering with the parallel DOM/CSSOM step).
+9. With a screen reader (VoiceOver: Cmd+F5), tick a mistake in **Critical rendering path and Core Web Vitals**: the new LCP / INP / CLS values and grades are announced.
 
 ## Pass criteria
 
