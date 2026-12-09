@@ -1,0 +1,223 @@
+# Stack Explorer catalog schema (the contract)
+
+All content lives in `window.CATALOG`. Rendering code never hard-codes content: to add a
+component, add a node entry (and, if it should appear in the diagram, a reference in a layer row).
+`check.mjs` enforces everything marked **(checked)**.
+
+Files load as classic `<script>` tags (no ES modules, so `index.html` works from `file://`).
+Each content file calls `CATALOG.addNodes({...})` (or `addQuestions`) and nothing else.
+
+```
+js/catalog/core.js               bootstrap: window.CATALOG + add* helpers
+js/catalog/structure-infra.js    layers, pickers, toggles, widgets, flows, rules (infra + system design)
+js/catalog/structure-frontend.js same for the Frontend tab (Phase 5)
+js/catalog/examples.js           worked examples (Opus)
+js/catalog/content/*.js          one file per content agent
+```
+
+---
+
+## 1. Node (`CATALOG.nodes[id]`)
+
+| field | type | rule |
+|---|---|---|
+| `id` | string | kebab-case, equals its key **(checked)** |
+| `tab` | `"infra"` \| `"system-design"` \| `"frontend"` | **(checked)** |
+| `layer` | layer id | must exist in `CATALOG.layers` **(checked)**. This is the node's *home* for the concept index; the diagram position comes from layer `rows`. |
+| `kind` | `"component"` \| `"wall"` \| `"pattern"` | **(checked)**. component = a real thing you deploy/run (solid border). wall = traffic filter you pass *through* (full-width hatched bar). pattern = a technique or idea (dotted border). |
+| `name` | string | full name, e.g. "Application Load Balancer" |
+| `short` | string | ≤ 14 chars, shown on chips at narrow widths **(checked)** |
+| `icon` | string | one emoji |
+| `plainEnglish` | string | 1–2 sentences, ≤ 260 chars, no unexplained acronyms in the first sentence **(checked: length)** |
+| `whyItExists` | string | 1–3 sentences: the problem it solves |
+| `analogy` | string | one everyday comparison |
+| `connects` | `{ from: id[], to: id[] }` | upstream / downstream, every id resolves **(checked)**. Ids may point to other tabs. |
+| `config` | `{ format, title, value }` | `format`: `"yaml"` \| `"json"` \| `"code"`. For yaml/json `value` is an object (rendered as a collapsible, color-coded tree). For code, `value` is a string and add `lang`. **No real secrets, account ids or keys** – use `123456789012`, `example.com`, `EXAMPLE` **(checked)** |
+| `gotchas` | string[] | 2–5 items; at least one names an HTTP status or runtime error mode **(checked: ≥2)** |
+| `gcp` | `{ name, note }` | required for `tab` infra / system-design **(checked)**. `note`: one line on the meaningful difference. Patterns use the GCP way to do it. |
+| `standard` | `{ name, note }` | required for `tab` frontend instead of `gcp` **(checked)**: the ecosystem / browser standard (spec, API, or tool family). |
+| `resources` | string[] | optional, CloudFormation types |
+| `inPath` | boolean | optional. `false` = not on the request path (dashed outline). |
+| `pathNote` | string | optional, short note shown on the chip. **Requires `inPath: false`** **(checked)** |
+| `optional` | boolean | optional. Adds the on/off switch. Must have a matching entry in `CATALOG.toggles` **(checked)** |
+| `none` | boolean | optional. A "no X" picker option (no cache, no pooler, direct-to-service): never drawn as a chip, still has a modal. |
+| `appliesWhen` | Condition | optional. When it does not match, the chip is hidden and the modal explains which pick makes it apply. |
+| `option` | `{ summary, pros[], cons[], bestFor }` | **required when the node is an option of a `cards` picker** **(checked)**. pros/cons: 2–4 short items each. |
+| `extras` | object | optional widget data; shapes in §7 |
+| `review` | string[] | optional: claims you are not sure are correct today. Shown with a ⚑ flag in the modal. Prefer flagging over guessing. |
+
+### Writing style
+
+- First sentence of `plainEnglish` must make sense to a developer who has never used AWS
+  (or browser internals). Technical detail goes in `whyItExists`, `gotchas`, `config`.
+- Present tense, second person ("you"), no marketing words, no exclamation marks.
+- Every claim must be true as of late 2026. If unsure, say less, or add to `review`.
+
+---
+
+## 2. Condition
+
+A plain object; every key must match (AND). Within a key, any listed value matches (OR).
+
+```js
+{ compute: ["lambda"], db: ["aurora-postgres"] }   // picker id -> option ids
+{ on: ["cloudfront"] }                              // toggle ids that must be on
+{ off: ["waf"] }                                    // toggle ids that must be off
+```
+
+Keys must be picker ids, `on` or `off`; values must resolve **(checked)**.
+
+---
+
+## 3. Layers (`CATALOG.layers`, an ordered array)
+
+```js
+{
+  id: "edge", tab: "infra", title: "Edge and DNS", blurb: "One sentence shown under the heading.",
+  vpc: false,            // true for bands inside the VPC boundary
+  deploy: false,         // frontend build band (visually distinct, deploy-time)
+  rail: false,           // the sticky cross-cutting rail
+  hidden: false,         // a home for nodes that are not drawn as chips (e.g. building blocks)
+  showWhen: Condition,   // optional: the whole band hides when it does not match
+  pickers: ["lb"],       // picker ids rendered in this band's controls
+  widgets: ["dataloader"],
+  rows: [Row]
+}
+```
+
+Row shapes (a *ref* is a node id or `"slot:<pickerId>"`, which resolves to that picker's current option):
+
+```js
+{ spine: ref, left: [ref], right: [ref] }  // a chip on the request lane, optional side chips
+{ wall: id }                               // full-width hatched wall bar on the lane
+{ nodes: [ref] }                           // a plain row (clients, rail)
+{ pair: [ref, ref] }                       // two parallel lanes side by side (frontend engine)
+```
+
+---
+
+## 4. Pickers (`CATALOG.pickers[id]`) and toggles (`CATALOG.toggles[id]`)
+
+```js
+CATALOG.pickers.compute = {
+  id: "compute", tab: "infra", layer: "compute", label: "Compute",
+  options: ["ecs-fargate", "eks", "lambda"],   // node ids (checked)
+  default: "ecs-fargate",
+  display: "cards",            // "cards" (arrows + dots + option card) | "segmented" (buttons)
+  showWhen: { db: ["aurora-postgres"] }        // optional
+};
+CATALOG.toggles.waf = { id: "waf", node: "waf", label: "WAF", default: true };
+```
+
+The *stack* is `{ picks: { pickerId: optionId }, toggles: { toggleId: bool } }`.
+
+---
+
+## 5. Flows (`CATALOG.flows[id]`)
+
+One flow per animated diagram: `infra`, and `fe-<persona>` for the Frontend tab.
+
+```js
+CATALOG.flows.infra = {
+  id: "infra", tab: "infra",
+  origin: "slot:client",               // where pulses start
+  dnsTtlSeconds: 15,
+  entryPoints: [ { node: "cloudfront", host: "d111111abcdef8.cloudfront.net" }, ... ], // first present one answers DNS
+  scenarios: [ Scenario ],
+  segments: [ Segment ]
+};
+```
+
+**Segment**
+
+| field | meaning |
+|---|---|
+| `id` | unique in the flow |
+| `kind` | pulse colour + legend: `dns` `request` `token` `event` `connection` `dead` `build` `render` (the request segment's return lane is kind `response`) |
+| `type` | `loop` (A→B→A), `request` (forward with hits, then a return lane), `oneway` (A→B→…), `pipeline` (forward only, may fork), `retry` (A↔B `times` times, then on to `then`) |
+| `stops` | Stop[] |
+| `trigger` | `dns` (first request + after TTL), `once` (first request per client), default every run |
+| `label` | text shown at the far end; `{entry}` and `{host}` are filled in |
+| `when` / `unless` | Condition, segment included only if it matches / does not match |
+| `scenarios` | optional: only in these scenario ids |
+| `concurrentWith` | id of a segment (or `"response"`) this plays alongside |
+| `variants` | `[{ when, ...overrides }]` – first match is merged over the segment (e.g. `repeat`, `holdAt`, `label`) |
+
+**Stop**
+
+| field | meaning |
+|---|---|
+| `stop` | ref (node id or `slot:<picker>`) **(checked)** |
+| `egress` | return-lane behaviour: `pass` \| `skip` \| `evaluate` \| `auto` **(checked)**. Default `pass`. |
+| `egressLabel` | required for `evaluate` ("egress rules checked (stateless)") and `auto` ("reply allowed (stateful)") **(checked)** |
+| `statuses` | `{ ok: [], err: [] }`. ok entries start with a 1xx–3xx code; err entries start with a 4xx/5xx code or one of `TCP`, `TLS`, `DB`, `Throttle` **(checked)** |
+| `label` / `returnLabel` | text shown when the pulse arrives on the way in / on the way back |
+| `edgeCache` / `appCache` / `blocker` | where the matching scenario turns the request around |
+| `works` | the stop that does the work (side trips such as async events start here) |
+| `unless` / `when` | Condition: skip the stop when `unless` matches / when `when` does not |
+| `variants` | `[{ when, statuses?, label?, returnLabel?, egressLabel? }]` – first match merges over the stop |
+| `fork` | pipeline only: `[[Stop...], [Stop...]]` – parallel lanes that run at the same time; the next stop after the fork is where they converge |
+
+A stop is skipped when its node is not on the page (absent, `appliesWhen` fails, its layer is
+hidden, or it is a `none` option), has `inPath: false`, is optional and switched off, matches
+`unless`, or fails `when`.
+
+**Scenario**: `{ id, label, turnAt?: "edgeCache"|"appCache"|"blocker", status, statusKind: "ok"|"err", when?, unless? }`
+
+---
+
+## 6. Rules, widgets, questions
+
+```js
+CATALOG.rules = [{ id, tab, level: "info" | "warn", when: Condition, layers: [layerId], text, review?: [] }];
+CATALOG.widgets.dataloader = { id, tab, layer, title, intro };
+```
+
+**Question** (`CATALOG.questions[id]`, id starts with `q-`)
+
+```js
+{
+  id: "q-url-shortener", title: "Design a URL shortener", prompt: "One sentence of what the system does.",
+  requirements: { functional: [3-5 strings], nonFunctional: [3-5 strings] },
+  estimate: {
+    assumptions: ["100M new links / month", ...],
+    formulas: [{ label: "Writes per second", expr: "100M ÷ (30 × 86,400 s)", result: "≈ 40 writes/s" }]
+  },                                    // the UI labels it "Illustrative"
+  stack: {
+    picks: { lb: "api-gateway", compute: "lambda", ... },   // picker id -> option id (checked)
+    on: ["cloudfront"], off: [],                              // toggle ids (checked)
+    why: "One or two sentences on why this stack fits."
+  },
+  blocks: [{ id: "consistent-hashing", why: "..." }],         // 3–6, nodes in layer "building-blocks" (checked)
+  tradeoffs: [{ a: "Option A", b: "Option B", pickA: "when to pick A", pickB: "when to pick B" }],  // 2–4
+  breaks: [{ title: "Hot keys", detail: "...", mitigation: "..." }],                                   // 1–3
+  ladder: [ { users: "1K", changes: [..] }, { users: "1M", changes: [..] }, { users: "100M", changes: [..] } ]
+}
+```
+
+---
+
+## 7. `extras` shapes used by widgets
+
+| node(s) | shape |
+|---|---|
+| walls (`nacl-*`, `sg-*`) | `rules: { ingress: [{ rule, proto, port, peer, action }], egress: [...] }`, `stateful: bool` |
+| real-time options (`rt-*`) | `sequence: [{ from: "client"\|"server", label, t, gap? }]` (t = seconds, ≤ 12 messages), `mainAnimation: "one sentence on how the main lane changes"` |
+| `jwt` | `token: { header: {...}, payload: {...}, signature: "fake-signature-not-valid" }`, `notes: { header, payload, signature }` |
+| `user-token-auth`, `service-auth` | `examples: [{ title, format: "code", lang, value }]` |
+| `vpc` | `cidr: "10.0.0.0/16", blocks: [{ cidr: "10.0.0.0/24", tier: "public"\|"private-app"\|"private-data", az: "a"\|"b" }]` |
+| compute options | `throughput: { unit, min, max, default, inFlightPerUnit, latencyMs, formula, assumptions: [] }` – rps = units × inFlightPerUnit ÷ (latencyMs / 1000) |
+| queue options, `dlq` | `retry: { maxAttempts, visibilityTimeoutS, label }` – how failures reach the dead-letter queue for this service |
+| cache options, `cache-aside` | `flow: { hit, miss, set }` – one-line labels |
+| db options | `ha: { "ha-single-az": text, "ha-multi-az": text, "ha-multi-region": text }` – HA widget text per engine |
+| `dataloader` | `demo: { query, withoutCalls: [..], withCall }` |
+| frontend storage options (`storage-*`) | `storage: { capacity, persistence, network, access, sentToServer }` – short strings for the storage matrix; `sentToServer` is `"yes"`/`"no"` plus a few words |
+| rendering options (`render-*`) | `timeline: { ttfb, fcp, lcp, tti, note }` – illustrative milliseconds on the same mid-range phone and 4G network, `fcp ≤ lcp`, `ttfb ≤ fcp`; `note` says what the visitor sees meanwhile |
+| `core-web-vitals` | `crp: { baseline: { lcp, inp, cls }, thresholds: { lcp: [good, poor], inp: [good, poor], cls: [good, poor] }, factors: [{ id, label, stage, delta: { lcp, inp, cls }, explain }] }` – factor ids `render-blocking-js`, `unoptimized-images`, `heavy-hydration`; `stage` is the engine node id where the pipeline stalls |
+
+---
+
+## 8. Worked examples
+
+See `js/catalog/examples.js`: `alb` (component + picker option), `nacl-private` (wall),
+`circuit-breaker` (pattern), `hydration` (frontend component with `standard`) and the question `q-url-shortener`. Copy their level of detail.

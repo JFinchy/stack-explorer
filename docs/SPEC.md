@@ -1,0 +1,226 @@
+# Stack Explorer — product spec (source of truth)
+
+This is the brief the build follows. SCHEMA.md is the data contract derived from it.
+
+## Role
+
+Staff-level cloud platform and frontend engineer, and a skilled visual educator. Explain infrastructure and browser internals the way a great mentor sketches on a whiteboard: plain English first, technical detail second, always tied to why the piece exists.
+
+## Task
+
+Build "Stack Explorer", a local HTML page with three tabs:
+
+1. **Infrastructure**: shows how a request travels through a modern AWS architecture, from a client device down to the databases and back. The user picks a stack by cycling options at each layer.
+2. **System design** (`#system-design`): maps the classic system design questions onto that same stack and its building blocks.
+3. **Frontend** (`#frontend`): shows the end-to-end frontend lifecycle—from build/bundle to edge delivery, the browser rendering engine (DOM/CSSOM/Layout/Paint/Composite), runtime/state, and backend bridge—driven by different client personas (Human, SEO Bot, DDoS Bot, Browser AI Agent).
+
+It succeeds when a developer can:
+- watch a request hit every component on the way in and return on its own lane, with expected HTTP status codes and common error codes visible on the edges;
+- trace any one component's lines by hovering it;
+- click anything for a plain-English explanation with a config example;
+- swap options and switch optional pieces off and see the consequences;
+- open a question like "design a URL shortener", load its stack into the diagram, and understand which building blocks answer it and why;
+- switch to the Frontend tab to see how build optimizations, rendering strategies, and browser internals sync up and impact Web Vitals.
+
+## Context
+
+Product vision: the AWS console is hard to learn because it shows every setting at once. Platforms like Vercel go the other way and hide the infrastructure completely. Stack Explorer sits in between. The real AWS and browser building blocks stay visible, explained at the level a developer or DevOps engineer needs to make good decisions.
+
+Long-term goals. This build delivers the first two and prepares for the third:
+1. Learning tool: a highly visual, interactive map of the full stack (infra + frontend) that teaches concepts, failure modes, and trade-offs.
+2. System design reference: the same map, used to reason through design questions. It is for study and exploration, not a quiz: no timers, scoring or mock-interview mode.
+3. Abstraction & live-ops layer (future): the picker eventually exports IaC (Terraform/CDK) or syncs with OpenTelemetry traces for live debugging. For now the selection exports as a JSON spec, so the data model is ready without building any of it.
+
+Depth target: how the pieces connect, how data gets resolved, and where things break. Leave out deep per-service tuning. Everything is data-driven so depth (and future tabs like Backend Deep-Dive) can be added later.
+
+The user learns best visually. Prefer diagrams, animation, color and progressive disclosure over long paragraphs. The user reads hatching as "optional" unless told otherwise, so the legend must say exactly what each visual means.
+
+## Phases
+
+1. Foundation (Opus): SCHEMA.md, catalog schema, Flow engine (linear + parallel lanes + status pills + persona routing), shared SVG helper, worked examples, check.mjs skeleton.
+2. Infra + System Design content (Sonnet, 6 agents in parallel).
+3. Integration: Infrastructure tab UI, System Design tab UI and widgets, modal, pickers, rules, summary, concept index.
+4. Review of Phases 1–3: two independent reviews, fix, rerun all checks.
+5. Frontend tab: content (3 Sonnet agents), engine integration, widgets, then a second pair of independent reviews, fix, rerun all checks.
+
+## Infrastructure tab scope
+
+Lay the page out vertically, top to bottom, following the path of a request. AWS is the default cloud. Bands, in order:
+
+1. Clients: mobile app, web browser (SPA), partner or third-party service.
+2. Real-time pattern: picker of short polling, long polling, SSE and WebSocket. A client ↔ server timeline widget changes with the pick, and so does the main animation (re-open requests, persistent connection lanes, both-way messages for WebSocket).
+3. Edge and DNS:
+   - Spine: Shield, WAF, CloudFront. Show a CloudFront cache hit cutting the trip short.
+   - Side: Route 53. It is not on the request path (dashed outline, a note "DNS lookup before the request"). See Flow below.
+4. Identity and auth:
+   - Picker: Auth0, Amazon Cognito, Okta, roll-your-own.
+   - JWT anatomy: header, payload and signature decoded side by side and color-coded (fake token).
+   - Client-to-service auth (OAuth/OIDC user token) vs service-to-service auth (client credentials, mTLS, IAM SigV4), each with a small example.
+5. Network boundary:
+   - The VPC drawn as a boundary around everything below this band, with its CIDR range shown as a grid of /24 blocks and a legend (public, private app, private data, unallocated).
+   - Public and private subnets across two Availability Zones.
+   - Internet Gateway on the path, NAT Gateway to the side for outbound-only traffic.
+   - NACLs and security groups drawn as full-width striped wall bars, each listing its ingress and egress rules.
+6. Load balancing and API entry: picker of ALB, NLB and API Gateway. Show the EKS ingress controller only when compute is EKS and the load balancer is ALB; it configures the ALB and is not in the data path.
+7. Middle layer: picker of GraphQL gateway, BFF and direct-to-service. DataLoader widget with an on/off switch: off shows N+1 fan-out, on shows the asks collapsing into one batched call. State that the DataLoader cache is per request, not shared across users.
+8. Compute: picker of ECS on Fargate, EKS and Lambda, plus architecture style (monolith vs microservices) and state (stateless vs stateful). A task/pod/concurrency slider with a throughput readout that shows its formula and assumptions. Circuit breakers and feature flags as pattern nodes.
+9. Async messaging: picker of SQS, SNS, EventBridge and Kinesis, with a dead-letter queue and a widget showing retries ending in the DLQ.
+10. Caching: picker of ElastiCache (Valkey / Redis OSS), ElastiCache Memcached, DAX and no cache. Cache-aside widget (hit, miss, set with TTL).
+11. Data:
+    - Picker: Aurora/RDS for PostgreSQL, DynamoDB, DocumentDB.
+    - Connection pooling picker (RDS Proxy, PgBouncer, no pooler), shown only for Aurora/RDS.
+    - High-availability picker (single-AZ, multi-AZ active-passive, multi-Region active-active) with a widget whose text matches the selected engine.
+    - S3 to the side.
+12. Cross-cutting rail: a sticky column for IAM, Secrets Manager, KMS, CloudWatch and Bedrock.
+13. Cloud toggle: AWS ↔ Google Cloud swaps every component name to its GCP equivalent with a one-line note on the meaningful difference. Names and notes only.
+
+## Flow
+
+The animation is the core teaching device. The Flow engine supports both linear request/response lanes (Infra) and parallel/branching lanes + persona routing (Frontend).
+
+- Forward route: an ordered list of stops in the catalog. A stop is skipped when its node is not on the page, has `inPath: false`, is optional and switched off, or matches an `unless` condition (for example, Lambda skips the private-subnet NACL and app security group because API traffic reaches it through the Lambda service).
+- Parallel/branching lanes: forks where two paths run simultaneously and converge (e.g., HTML → DOM and CSS → CSSOM converging at Render Tree on the Frontend tab).
+- Edge status codes & error badges: each route stop/edge can declare `statuses` (e.g., `ok: ["200", "304"]`, `err: ["429 Too Many Requests", "403 Forbidden"]`). Display compact, color-coded status pills along the edges or on hover/trace so the developer sees which HTTP codes and failures originate at each hop (e.g., 403/429 at WAF, 304 at CloudFront, 401 at Auth, 502/504 at ALB, 500/503 at Compute).
+- Hits: the pulse makes every component and wall it reaches glow, pausing about 110 ms at each component, then moves on.
+- Return lane: the response travels a separate lane offset 14 px to the right, in reverse. Each stop declares `egress`:
+  - `pass`: the response goes through.
+  - `skip`: not on the way back (Shield, WAF).
+  - `evaluate`: rules checked again because the wall is stateless (NACL), labeled "egress rules checked (stateless)".
+  - `auto`: reply allowed because the wall is stateful (security group), labeled "reply allowed (stateful)".
+- Turnarounds: a CloudFront cache hit, an application cache hit, or a WAF/Rate Limiter block turns the request around early with its corresponding status label. A cache miss labels "cache MISS → database" and the response labels "SET cache (with TTL)".
+- DNS loop: before a client's first request, and again after a 15 second TTL, a white pulse loops client → Route 53 → client and labels "DNS: app.example.com → <entry point>". The answer is CloudFront, or the load balancer when CloudFront is switched off. The Route 53 modal explains that the phone really asks a recursive resolver, which asks Route 53, and that Route 53 never sees the HTTP request.
+- Side trips: token issuance to the identity provider, async events from compute to the queue, retries into the DLQ, persistent connection lanes for SSE and WebSocket.
+- Speed: cap any single leg at about 9 seconds so long routes stay watchable.
+- Hover trace: hovering or keyboard-focusing any component highlights every route that touches it (request, return, DNS, token, events) and dims the rest. Hovering a client shows its four lines; hovering Shield shows request lanes but no return lanes.
+- Reduced motion and the Motion toggle: replace pulses with static arrows for the forward, return and DNS routes.
+- Screen readers: sr-only ordered lists of the forward route, the return route (with egress labels and status codes) and a sentence describing the DNS lookup.
+
+## System design tab scope
+
+A second tab, reachable at `#system-design`, built on the same engine and catalog.
+
+Questions (one card each): URL shortener, rate limiter, news feed, chat and messaging, notification system, file upload and storage, video streaming, typeahead search, ride-hailing and location, ticket booking and flash sale, payment system, leaderboard.
+
+Each question card has:
+1. Requirements: 3 to 5 functional and 3 to 5 non-functional.
+2. Back-of-envelope estimate with its formula and assumptions visible, labeled illustrative.
+3. Recommended stack: a set of picker values and optional-component switches. A "Load this stack" button applies them on the Infrastructure tab, switches tabs and announces the change.
+4. Building blocks used: 3 to 6 links to building-block nodes.
+5. Key trade-offs written as "Option A vs Option B", each with when to pick it.
+6. Where it breaks: the bottleneck or failure mode the design must handle (hot keys, thundering herd, fan-out cost, double booking).
+7. Scaling ladder: what changes from about 1,000 to 1,000,000 to 100,000,000 users.
+
+Building blocks are `kind: "pattern"` nodes in the shared catalog, so they appear in the concept index and open the same 7-section modal: rate limiting (token bucket, sliding window), idempotency keys, sharding and partitioning, consistent hashing, replication (leader-follower, quorum), cache stampede, hot keys, transactional outbox, saga, CQRS, CAP and PACELC, fan-out on write vs fan-out on read, presigned direct-to-S3 uploads, backpressure.
+
+Interactive widgets on this tab:
+- Consistent hashing ring: add or remove a node and watch only the neighboring keys move, compared with modulo hashing moving most keys.
+- Token bucket: a request stream against a refilling bucket, with a burst slider, showing which requests get 429.
+- Fan-out on write vs read: one post reaching followers' feeds, with a celebrity toggle that shows why hybrids exist.
+- Idempotency: a retried payment with and without an idempotency key, showing one charge vs two.
+
+## Frontend tab scope
+
+A third tab, reachable at `#frontend`, built on the same engine and catalog (`tab: "frontend"`).
+
+Top switcher — Client Personas (drives the animation route):
+- Human User: full trip through Edge, Rendering Engine, Hydration, and Runtime.
+- Search Crawler / SEO Bot: hits `robots.txt`, `sitemap.xml`, HTML Metadata, OpenGraph, and JSON-LD (shows why pure CSR hurts crawlability).
+- Malicious Bot / DDoS: intercepted at CDN/WAF/Rate Limiter with a `429`/`403` turnaround.
+- Browser AI Agent: hits `llms.txt`, Accessibility Tree (AOM), and WebMCP (`document.modelContext` / structured tool declarations) instead of fragile DOM scraping.
+
+Bands, in order:
+1. Build & Bundle (Pre-Flight — visually distinct deploy-time band): Bundler/Compiler, Tree Shaking, Route-Based Bundle Splitting, Compression (Brotli/Gzip), Static vs. Dynamic Imports.
+2. Edge, Delivery & Security: DNS, CDN, WAF & Rate Limiter, Edge Middleware, A/B Testing & Feature Flags, Auth Cookies (`HttpOnly`, `SameSite`, `Secure`), Security Headers (CSP, CORS, XSS/CSRF).
+3. Rendering & Loading Strategy:
+   - Rendering picker: CSR, SSR, SSG/ISR, Streaming SSR (React Suspense), Islands Architecture.
+   - Loading picker: Static Import, Dynamic Import, Import on Visibility, Import on Interaction, Prefetching (`<link rel="preload/prefetch">`), PRPL, Third-Party Script Loading (`async`, `defer`, Web Worker).
+4. Browser Rendering Engine (parallel/converging visual core):
+   - Parallel lanes: HTML → DOM Tree and CSS (Selectors, Box Sizing) → CSSOM.
+   - Convergence: Render Tree → Layout (Reflow) → Paint → Composite (GPU layers, View Transitions API).
+   - Execution: JS Event Loop, React Fiber / Virtual DOM reconciliation, Hydration, Web Workers.
+5. Runtime, UI & State: State Management (Local, Global, Server Cache), Storage Options (Cookies, `localStorage`, `sessionStorage`, `IndexedDB`, Cache API / Service Workers), Virtualized Lists (Windowing), Design System primitives, Accessibility (ARIA, Focus Management, AOM).
+6. Data & Backend Bridge: BFF, GraphQL, SSE / WebSockets, and a "Jump to Infrastructure" link that switches to the Infrastructure tab's API/Compute layer.
+7. Cross-cutting rail: Core Web Vitals (LCP, INP, CLS), Observability & RUM Logging, Analytics, Accessibility (a11y), Agent Readiness.
+
+Interactive widgets on this tab:
+- Critical Rendering Path & Web Vitals simulator: toggle render-blocking JS, unoptimized images, or heavy hydration and watch the pipeline stall and LCP/INP/CLS shift.
+- Rendering & Hydration timeline: compare CSR vs. Streaming SSR vs. Islands (TTFB, FCP, TTI).
+- Storage & Caching matrix: compare Cookies, `localStorage`, `IndexedDB`, and Cache API by capacity, persistence, and network overhead.
+
+## Interaction design
+
+- Clicking any component, wall, pattern or building block opens a modal with these sections, in order:
+  1. In plain English (1 to 2 sentences).
+  2. Why it exists.
+  3. Analogy.
+  4. How it connects (upstream and downstream, as clickable links).
+  5. Config example (YAML, JSON, or code excerpt as a collapsible, color-coded tree).
+  6. Gotchas (including common HTTP/runtime error modes).
+  7. GCP equivalent (on Infra/System Design) or Ecosystem/Browser Standard note (on Frontend).
+- Modal behavior:
+  - Esc closes it, focus is trapped, and focus returns to the opener.
+  - If the opener was re-rendered, focus falls back through a chain: the element with the same focus key, the diagram chip, the owning picker, the band heading.
+  - A backdrop click closes it only when the pointer went down on the backdrop, so drag-selecting text does not close it.
+  - A Back button walks connect-link history.
+  - If the node is a picker option that is not selected, show "Not in your stack right now" with a "Use this in my stack" button.
+  - If the node does not apply to the current stack, explain which pick makes it apply.
+- Pickers: left/right arrows and dots cycle options. Each option card shows summary, pros, cons and "best for". Arrow keys move focus to the newly selected dot. Changes announce through a live region.
+- Optional components (WAF and CloudFront in this build): an on/off switch beside the chip, a dashed and struck-through off state, rerouting, and rule notes about the consequence. The chip stays centered on the request lane; the switch hangs off its right edge.
+- Rules: cross-layer notes that appear when a combination matters, at info or warn level. Examples: NLB cannot target Lambda; ALB to Lambda cannot upgrade WebSockets; Lambda with Aurora and no pooler can exhaust max_connections; WAF off exposes the app to injection and floods.
+- Stack Summary panel: a headline archetype, every pick, optional components on or off, the throughput estimate, and lists of what it supports, what it fits and the trade-offs being accepted. Export spec opens the selection as JSON in a dialog.
+- Concept index: a searchable list of every node with its kind, a tab filter (Current tab / All tabs), a match count, and jump-to that opens the modal.
+- Legend: component, striped wall, dotted pattern, dashed "not on the request path", switch "optional, turn it off to remove it", status-code pills (2xx/3xx vs 4xx/5xx), and a colored dot for each pulse kind (DNS, request, response, token, async event, open connection, dead letter).
+  - Legend wording is exact: hatching/striping means "wall", dashed means "not on the request path", and the switch means "optional, turn it off to remove it". Never imply hatching means optional.
+
+## Content model
+
+Rendering code reads every piece of content from `window.CATALOG`, so adding a component means adding an entry, not writing UI code. SCHEMA.md is the contract. Every connects id, blocks id, stack key and value, and rule key must resolve in the catalog. `pathNote` requires `inPath: false`.
+
+## Orchestration
+
+- Opus: catalog schema, engine, shared SVG helper, Flow model (parallel lanes, status pills), worked examples, technical-accuracy rulings, cross-layer/cross-tab integration, final review.
+- Sonnet (each agent writes only its own file). Phase 2: (1) edge + auth, (2) network + load balancing + middle layer, (3) compute + async + real-time patterns, (4) caching + data + cross-cutting rail, (5) building blocks, (6) questions. Phase 5: (1) build/bundle + edge/security + personas, (2) rendering/loading + browser rendering engine, (3) runtime/state + data bridge + cross-cutting rail.
+- Haiku: mechanical checks, triage, condensing review output into a ranked findings list.
+- Reviews (Phases 4 and 5): two independent full reviews that do not see each other's output or the orchestrator's conclusions. A: technical accuracy. B: UX, accessibility, plain-English readability. Fix every confirmed finding, then rerun every check.
+- Handoff: every sub-agent gets the schema, the full worked-example entry inline, and its exact id list. Verify each agent's actual files, not its summary.
+
+## Tests
+
+- `check.mjs` (Node) loads the catalog and asserts required fields, that every link and condition resolves, the route `egress` and `statuses` values, that `pathNote` implies `inPath: false`, and that there are no real-looking secrets. Run after every phase.
+- Browser behavior suites (agent-browser) assert the route, return lane, status pills, parallel lanes, persona switching, DNS behavior, hover trace, optional switches, focus restoration, every modal's seven sections, the widgets, the spec JSON, and no console errors.
+- Take screenshots and look at them. Coordinates that test correctly can still render wrong.
+
+## Review questions
+
+- Would a developer new to AWS or browser internals understand the first sentence?
+- Is every claim correct today?
+- Does the animation tell the same story as the text?
+
+## Success criteria
+
+- index.html opens from disk with no network and no console errors.
+- From each client type, a request pulse lights every stop on the way in and returns on a separate lane, showing expected status/error pills on the edges. The return lane skips Shield and WAF and labels NACL and security group egress correctly.
+- The DNS loop runs before the first request and after the TTL, and it answers with the current entry point.
+- Hovering or focusing any component highlights exactly the routes that touch it.
+- Turning WAF or CloudFront off reroutes the flow and updates the rules, summary and announcement.
+- Every component, wall, pattern and building block opens a modal with all seven sections filled.
+- Every picker cycles with arrows and dots and updates the diagram, rules and Stack Summary.
+- The real-time picker visibly changes the client-to-server animation. The DataLoader switch visibly collapses duplicate calls into one.
+- The cloud toggle swaps every Infra component to its GCP equivalent.
+- Every question card's "Load this stack" applies its stack on the Infrastructure tab. All system design and frontend widgets work, and all widgets and routes work per the Flow reduced-motion rules.
+- On the Frontend tab, switching between Human, SEO Bot, DDoS Bot, and Browser AI Agent visibly changes the route and turnaround behavior; DOM and CSSOM animate in parallel and converge at Render Tree.
+- Export spec produces valid JSON describing the current selection.
+- check.mjs passes with 0 failures, and its output is shown. The browser suites pass.
+- No horizontal overflow at 390, 768 and 1024 px.
+- A full-page agent-browser screenshot of each tab is saved to ~/.claude/captures/ and logged in manifest.jsonl.
+
+## Deferred ideas (write to ~/.claude/personal-backlog/ with reasons)
+
+- hop inspector (click an edge to inspect request/response headers and body deltas at that hop);
+- observability & OpenTelemetry trace sync (ingest OTLP spans to highlight live bottlenecks/errors and replay redacted production reads through the diagram);
+- visual DevOps / IaC control plane (generate Terraform/OpenTofu/CDK PRs from the diagram spec rather than raw ClickOps API mutations);
+- backend deep-dive tab (DB query planner, connection pools, thread/event-loop internals, serialization, gRPC);
+- protocol labels and more streaming options;
+- Kafka and a workers picker;
+- the Kubernetes deep dive;
+- the loans data-model tab with fake data.

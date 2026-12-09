@@ -1,0 +1,552 @@
+#!/usr/bin/env node
+// Stack Explorer catalog + engine checks. Usage: node check.mjs [--allow-missing] [--quiet]
+// --allow-missing: references to nodes/questions not written yet count as "pending", not failures
+// (used only before the content phases have run).
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const ALLOW_MISSING = process.argv.includes("--allow-missing");
+const QUIET = process.argv.includes("--quiet");
+
+const results = { pass: 0, fail: [], warn: [], pending: new Set() };
+const ok = (cond, msg) => { if (cond) results.pass++; else results.fail.push(msg); return !!cond; };
+const warn = (msg) => results.warn.push(msg);
+
+// ---------- load scripts in page order ----------
+function scriptList() {
+  const html = path.join(ROOT, "index.html");
+  const catalogDir = path.join(ROOT, "js/catalog");
+  const onDisk = [];
+  (function walk(dir) {
+    for (const f of fs.readdirSync(dir)) {
+      const p = path.join(dir, f);
+      if (fs.statSync(p).isDirectory()) walk(p); else if (f.endsWith(".js")) onDisk.push(path.relative(ROOT, p));
+    }
+  })(catalogDir);
+  if (fs.existsSync(html)) {
+    const src = fs.readFileSync(html, "utf8");
+    const tags = [...src.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]);
+    const wanted = tags.filter((s) => s.startsWith("js/catalog/") || s === "js/engine/core.js");
+    for (const f of onDisk) ok(wanted.includes(f), `index.html loads ${f}`);
+    for (const f of wanted) ok(fs.existsSync(path.join(ROOT, f)), `script exists: ${f}`);
+    return wanted.filter((f) => fs.existsSync(path.join(ROOT, f)));
+  }
+  warn("index.html not found: loading js/catalog in default order");
+  const order = (f) => (f.endsWith("core.js") ? 0 : f.includes("structure") ? 1 : f.includes("examples") ? 2 : 3);
+  return ["js/catalog/core.js", ...onDisk.filter((f) => !f.endsWith("core.js")).sort((a, b) => order(a) - order(b) || a.localeCompare(b)), "js/engine/core.js"];
+}
+
+const files = scriptList();
+const sandbox = { console };
+sandbox.window = sandbox;
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+for (const f of files) {
+  try { vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sandbox, { filename: f }); ok(true, ""); }
+  catch (e) { ok(false, `load ${f}: ${e.message}`); }
+}
+const C = sandbox.CATALOG;
+const SE = sandbox.SE;
+if (!C || !SE) { console.log("FATAL: CATALOG or SE missing"); process.exit(1); }
+
+// ---------- helpers ----------
+const TABS = ["infra", "system-design", "frontend"];
+const KINDS = ["component", "wall", "pattern"];
+const EGRESS = ["pass", "skip", "evaluate", "auto"];
+const SEG_KINDS = ["dns", "request", "token", "event", "connection", "dead", "build", "render"];
+const SEG_TYPES = ["loop", "request", "oneway", "pipeline", "retry", "connection"];
+const EGRESS_LABEL = { evaluate: "egress rules checked (stateless)", auto: "reply allowed (stateful)" };
+const layerIds = new Set(C.layers.map((l) => l.id));
+const nodeExists = (id, where) => {
+  if (C.nodes[id]) return true;
+  if (ALLOW_MISSING) { results.pending.add(id); return true; }
+  results.fail.push(`${where}: unknown node "${id}"`);
+  return false;
+};
+const str = (v) => typeof v === "string" && v.trim().length > 0;
+const arr = (v) => Array.isArray(v);
+
+function checkRef(ref, where) {
+  if (SE.util.isSlot(ref)) return ok(C.pickers[SE.util.slotPicker(ref)], `${where}: slot "${ref}" has no picker`);
+  return nodeExists(ref, where);
+}
+
+function checkCond(cond, where) {
+  if (cond == null) return;
+  if (!ok(typeof cond === "object" && !arr(cond), `${where}: condition must be an object`)) return;
+  for (const [k, vals] of Object.entries(cond)) {
+    if (!ok(arr(vals) && vals.length, `${where}: condition "${k}" must be a non-empty array`)) continue;
+    if (k === "on" || k === "off") {
+      for (const t of vals) ok(C.toggles[t], `${where}: unknown toggle "${t}" in ${k}`);
+    } else if (ok(C.pickers[k], `${where}: unknown picker "${k}" in condition`)) {
+      for (const v of vals) ok(C.pickers[k].options.includes(v), `${where}: "${v}" is not an option of picker "${k}"`);
+    }
+  }
+}
+
+function checkStatuses(st, where) {
+  if (st == null) return;
+  ok(typeof st === "object", `${where}: statuses must be an object`);
+  for (const k of Object.keys(st)) ok(k === "ok" || k === "err", `${where}: statuses key "${k}" must be ok or err`);
+  for (const s of st.ok || []) ok(/^[123]\d\d\b/.test(s), `${where}: ok status "${s}" must start with a 1xx-3xx code`);
+  for (const s of st.err || []) ok(/^([45]\d\d\b|TCP\b|TLS\b|DB\b|Throttle\b)/.test(s), `${where}: err status "${s}" must start with a 4xx/5xx code or TCP/TLS/DB/Throttle`);
+}
+
+// ---------- duplicates ----------
+ok(C._dupes.length === 0, `duplicate ids registered: ${C._dupes.join(", ")}`);
+
+// ---------- layers ----------
+const seenLayers = new Set();
+for (const l of C.layers) {
+  const w = `layer ${l.id}`;
+  ok(!seenLayers.has(l.id), `${w}: duplicate layer id`); seenLayers.add(l.id);
+  ok(TABS.includes(l.tab), `${w}: bad tab`);
+  ok(str(l.title) && str(l.blurb), `${w}: needs title and blurb`);
+  ok(arr(l.rows), `${w}: rows must be an array`);
+  for (const p of l.pickers || []) ok(C.pickers[p], `${w}: unknown picker ${p}`);
+  for (const wd of l.widgets || []) ok(C.widgets[wd], `${w}: unknown widget ${wd}`);
+  checkCond(l.showWhen, w);
+  for (const row of l.rows || []) {
+    const refs = [];
+    if (row.spine) refs.push(row.spine);
+    for (const k of ["left", "right", "nodes", "pair"]) if (row[k]) refs.push(...row[k]);
+    if (row.wall) {
+      if (nodeExists(row.wall, `${w} wall row`) && C.nodes[row.wall]) ok(C.nodes[row.wall].kind === "wall", `${w}: wall row "${row.wall}" is not kind wall`);
+    }
+    if (row.pair) ok(row.pair.length === 2, `${w}: pair rows need exactly 2 refs`);
+    for (const r of refs) checkRef(r, w);
+  }
+}
+
+// ---------- pickers & toggles ----------
+for (const [id, p] of Object.entries(C.pickers)) {
+  const w = `picker ${id}`;
+  ok(p.id === id, `${w}: id mismatch`);
+  ok(TABS.includes(p.tab) && layerIds.has(p.layer), `${w}: bad tab/layer`);
+  ok(str(p.label), `${w}: needs label`);
+  ok(arr(p.options) && p.options.length >= 2, `${w}: needs ≥2 options`);
+  ok(p.options.includes(p.default), `${w}: default "${p.default}" not in options`);
+  ok(["cards", "segmented"].includes(p.display), `${w}: display must be cards or segmented`);
+  checkCond(p.showWhen, w);
+  for (const o of p.options) {
+    if (!nodeExists(o, w) || !C.nodes[o]) continue;
+    const n = C.nodes[o];
+    ok(n.tab === p.tab, `${w}: option ${o} is on tab ${n.tab}, picker on ${p.tab}`);
+    if (p.display === "cards") {
+      const c = n.option;
+      if (ok(c && typeof c === "object", `node ${o}: picker option needs an "option" card`)) {
+        ok(str(c.summary) && str(c.bestFor), `node ${o}: option card needs summary and bestFor`);
+        ok(arr(c.pros) && c.pros.length >= 2 && c.pros.length <= 4, `node ${o}: option.pros needs 2-4 items`);
+        ok(arr(c.cons) && c.cons.length >= 2 && c.cons.length <= 4, `node ${o}: option.cons needs 2-4 items`);
+      }
+    }
+  }
+}
+for (const [id, t] of Object.entries(C.toggles)) {
+  ok(t.id === id && str(t.label), `toggle ${id}: needs id and label`);
+  if (nodeExists(t.node, `toggle ${id}`) && C.nodes[t.node] && t.chip !== false) ok(C.nodes[t.node].optional === true, `toggle ${id}: node ${t.node} must set optional: true`);
+}
+
+// ---------- nodes ----------
+const ARN_ACCT = /arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:(\d{12})/g;
+const FAKE_ACCTS = new Set(["123456789012", "111122223333", "000000000000", "444455556666"]);
+for (const [id, n] of Object.entries(C.nodes)) {
+  const w = `node ${id}`;
+  ok(n.id === id, `${w}: id "${n.id}" does not match key`);
+  ok(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id), `${w}: id must be kebab-case`);
+  ok(TABS.includes(n.tab), `${w}: bad tab "${n.tab}"`);
+  ok(layerIds.has(n.layer), `${w}: unknown layer "${n.layer}"`);
+  const layer = C.layers.find((l) => l.id === n.layer);
+  if (layer) ok(layer.tab === n.tab, `${w}: tab ${n.tab} but layer ${n.layer} is on ${layer.tab}`);
+  ok(KINDS.includes(n.kind), `${w}: bad kind "${n.kind}"`);
+  for (const f of ["name", "short", "icon", "plainEnglish", "whyItExists", "analogy"]) ok(str(n[f]), `${w}: missing ${f}`);
+  if (str(n.short)) ok(n.short.length <= 14, `${w}: short "${n.short}" longer than 14 chars`);
+  if (str(n.plainEnglish)) ok(n.plainEnglish.length <= 260, `${w}: plainEnglish is ${n.plainEnglish.length} chars (max 260)`);
+  if (ok(n.connects && arr(n.connects.from) && arr(n.connects.to), `${w}: connects needs from[] and to[]`)) {
+    ok(n.connects.from.length + n.connects.to.length > 0, `${w}: connects is empty`);
+    for (const c of [...n.connects.from, ...n.connects.to]) { nodeExists(c, `${w} connects`); ok(c !== id, `${w}: connects to itself`); }
+  }
+  if (ok(n.config && typeof n.config === "object", `${w}: missing config`)) {
+    ok(["yaml", "json", "code"].includes(n.config.format), `${w}: config.format must be yaml|json|code`);
+    ok(str(n.config.title), `${w}: config.title missing`);
+    if (n.config.format === "code") { ok(str(n.config.value), `${w}: code config value must be a string`); ok(str(n.config.lang), `${w}: code config needs lang`); }
+    else ok(n.config.value && typeof n.config.value === "object", `${w}: ${n.config.format} config value must be an object`);
+  }
+  ok(arr(n.gotchas) && n.gotchas.length >= 2 && n.gotchas.length <= 6 && n.gotchas.every(str), `${w}: gotchas needs 2-6 strings`);
+  if (n.tab === "frontend") ok(n.standard && str(n.standard.name) && str(n.standard.note), `${w}: frontend nodes need standard {name, note}`);
+  else ok(n.gcp && str(n.gcp.name) && str(n.gcp.note), `${w}: needs gcp {name, note}`);
+  if (n.pathNote !== undefined) ok(n.inPath === false, `${w}: pathNote requires inPath: false`);
+  if (n.inPath !== undefined) ok(typeof n.inPath === "boolean", `${w}: inPath must be boolean`);
+  if (n.optional) ok(SE.toggleForNode(C, id), `${w}: optional node needs a CATALOG.toggles entry`);
+  if (n.review !== undefined) ok(arr(n.review) && n.review.every(str), `${w}: review must be an array of strings`);
+  if (n.resources !== undefined) ok(arr(n.resources), `${w}: resources must be an array`);
+  checkCond(n.appliesWhen, `${w} appliesWhen`);
+  if (n.kind === "wall") {
+    const r = n.extras && n.extras.rules;
+    if (ok(r && arr(r.ingress) && arr(r.egress) && r.ingress.length && r.egress.length, `${w}: walls need extras.rules {ingress[], egress[]}`)) {
+      for (const rule of [...r.ingress, ...r.egress]) ok(["rule", "proto", "port", "peer", "action"].every((k) => str(String(rule[k] ?? ""))), `${w}: wall rule needs rule/proto/port/peer/action`);
+    }
+    ok(typeof (n.extras || {}).stateful === "boolean", `${w}: walls need extras.stateful`);
+  }
+  // secrets: AWS account ids inside ARNs
+  const text = JSON.stringify(n);
+  for (const m of text.matchAll(ARN_ACCT)) ok(FAKE_ACCTS.has(m[1]), `${w}: real-looking AWS account id ${m[1]} in an ARN (use 123456789012)`);
+}
+
+// widget data shapes for nodes that exist
+const has = (id) => !!C.nodes[id];
+const ex = (id) => (C.nodes[id] && C.nodes[id].extras) || {};
+for (const id of C.pickers.realtime?.options || []) if (has(id)) {
+  const s = ex(id).sequence;
+  ok(arr(s) && s.length >= 2 && s.length <= 12 && s.every((m) => ["client", "server"].includes(m.from) && str(m.label) && typeof m.t === "number"), `node ${id}: extras.sequence needs 2-12 {from, label, t}`);
+  ok(str(ex(id).mainAnimation), `node ${id}: extras.mainAnimation missing`);
+}
+for (const id of C.pickers.compute?.options || []) if (has(id)) {
+  const t = ex(id).throughput;
+  ok(t && ["unit", "formula"].every((k) => str(t[k])) && ["min", "max", "default", "inFlightPerUnit", "latencyMs"].every((k) => typeof t[k] === "number") && arr(t.assumptions), `node ${id}: extras.throughput incomplete`);
+  if (t) ok(t.min <= t.default && t.default <= t.max, `node ${id}: throughput default outside min..max`);
+}
+for (const id of C.pickers.db?.options || []) if (has(id)) {
+  const h = ex(id).ha;
+  ok(h && (C.pickers.ha?.options || []).every((o) => str(h[o])), `node ${id}: extras.ha needs text for every HA option`);
+}
+for (const id of [...(C.pickers.queue?.options || []), "dlq"]) if (has(id)) {
+  const r = ex(id).retry;
+  ok(r && typeof r.maxAttempts === "number" && str(r.label), `node ${id}: extras.retry {maxAttempts, label} missing`);
+}
+for (const id of [...(C.pickers.cache?.options || []).filter((o) => !C.nodes[o]?.none), "cache-aside"]) if (has(id)) {
+  const f = ex(id).flow;
+  ok(f && str(f.hit) && str(f.miss) && str(f.set), `node ${id}: extras.flow {hit, miss, set} missing`);
+}
+if (has("jwt")) {
+  const t = ex("jwt").token;
+  ok(t && t.header && t.payload && str(t.signature), "node jwt: extras.token {header, payload, signature} missing");
+  ok(ex("jwt").notes && ["header", "payload", "signature"].every((k) => str(ex("jwt").notes[k])), "node jwt: extras.notes missing");
+}
+for (const id of ["user-token-auth", "service-auth"]) if (has(id)) {
+  const e = ex(id).examples;
+  ok(arr(e) && e.length >= 1 && e.every((x) => str(x.title) && str(x.value) && str(x.lang)), `node ${id}: extras.examples [{title, lang, value}] missing`);
+}
+if (has("vpc")) {
+  const v = ex("vpc");
+  ok(str(v.cidr) && arr(v.blocks) && v.blocks.length >= 4 && v.blocks.every((b) => /^10\.\d+\.\d+\.0\/24$/.test(b.cidr) && ["public", "private-app", "private-data"].includes(b.tier) && ["a", "b"].includes(b.az)), "node vpc: extras.cidr/blocks invalid");
+}
+if (has("dataloader")) {
+  const d = ex("dataloader").demo;
+  ok(d && str(d.query) && arr(d.withoutCalls) && d.withoutCalls.length >= 3 && str(d.withCall), "node dataloader: extras.demo {query, withoutCalls[], withCall} missing");
+}
+
+// frontend widget data
+for (const id of (C.pickers.render?.options || [])) if (has(id)) {
+  const t = ex(id).timeline;
+  ok(t && ["ttfb", "fcp", "lcp", "tti"].every((k) => typeof t[k] === "number") && str(t.note), `node ${id}: extras.timeline {ttfb, fcp, lcp, tti, note} missing`);
+  if (t) ok(t.ttfb <= t.fcp && t.fcp <= t.lcp && t.fcp <= t.tti, `node ${id}: timeline must satisfy ttfb ≤ fcp ≤ lcp and fcp ≤ tti`);
+}
+for (const id of (C.pickers.storage?.options || [])) if (has(id)) {
+  const st = ex(id).storage;
+  ok(st && ["capacity", "persistence", "network", "access", "blocks", "sentToServer"].every((k) => str(st[k])), `node ${id}: extras.storage {capacity, persistence, network, access, blocks, sentToServer} missing`);
+}
+if (has("core-web-vitals")) {
+  const c = ex("core-web-vitals").crp;
+  ok(c && c.baseline && ["lcp", "inp", "cls"].every((k) => typeof c.baseline[k] === "number"), "core-web-vitals: extras.crp.baseline {lcp, inp, cls} missing");
+  ok(c && c.thresholds && ["lcp", "inp", "cls"].every((k) => arr(c.thresholds[k]) && c.thresholds[k].length === 2), "core-web-vitals: extras.crp.thresholds missing");
+  const ids = (c && arr(c.factors) ? c.factors : []).map((f) => f.id).sort().join(",");
+  ok(ids === "heavy-hydration,render-blocking-js,unoptimized-images", `core-web-vitals: crp.factors must be the 3 named factors, got ${ids}`);
+  for (const f of (c && c.factors) || []) ok(str(f.label) && str(f.explain) && has(f.stage) && f.delta && ["lcp", "inp", "cls"].every((k) => typeof f.delta[k] === "number"), `core-web-vitals: factor ${f.id} incomplete or bad stage`);
+  if (c && c.baseline && c.thresholds) ok(["lcp", "inp", "cls"].every((k) => c.baseline[k] <= c.thresholds[k][0]), "core-web-vitals: baseline should be all 'good'");
+}
+
+// ---------- widgets ----------
+for (const [id, wd] of Object.entries(C.widgets)) ok(wd.id === id && TABS.includes(wd.tab) && layerIds.has(wd.layer) && str(wd.title), `widget ${id}: needs id, tab, layer, title`);
+
+// ---------- flows ----------
+for (const [fid, f] of Object.entries(C.flows)) {
+  const w = `flow ${fid}`;
+  ok(TABS.includes(f.tab), `${w}: bad tab`);
+  checkRef(f.origin, `${w} origin`);
+  for (const e of f.entryPoints || []) { nodeExists(e.node, `${w} entryPoints`); ok(str(e.host), `${w}: entry point needs host`); }
+  const segIds = new Set();
+  const allStops = [];
+  const walk = (stops, where) => {
+    for (const s of stops) {
+      if (s.fork) { ok(arr(s.fork) && s.fork.length >= 2, `${where}: fork needs ≥2 branches`); s.fork.forEach((b, i) => walk(b, `${where} fork[${i}]`)); continue; }
+      allStops.push(s);
+      const sw = `${where} stop ${s.stop}`;
+      checkRef(s.stop, sw);
+      if (s.egress !== undefined) ok(EGRESS.includes(s.egress), `${sw}: bad egress "${s.egress}"`);
+      if (EGRESS_LABEL[s.egress]) ok(s.egressLabel === EGRESS_LABEL[s.egress], `${sw}: egress ${s.egress} needs egressLabel "${EGRESS_LABEL[s.egress]}"`);
+      checkStatuses(s.statuses, sw);
+      checkCond(s.unless, `${sw} unless`); checkCond(s.when, `${sw} when`);
+      for (const v of s.variants || []) { checkCond(v.when, `${sw} variant`); checkStatuses(v.statuses, `${sw} variant`); }
+      if (C.nodes[s.stop] && C.nodes[s.stop].kind === "wall" && s.egress === undefined) results.fail.push(`${sw}: walls must declare egress`);
+    }
+  };
+  for (const seg of f.segments) {
+    const sw = `${w} segment ${seg.id}`;
+    ok(!segIds.has(seg.id), `${sw}: duplicate id`); segIds.add(seg.id);
+    ok(SEG_KINDS.includes(seg.kind), `${sw}: bad kind "${seg.kind}"`);
+    ok(SEG_TYPES.includes(seg.type), `${sw}: bad type "${seg.type}"`);
+    checkCond(seg.when, `${sw} when`); checkCond(seg.unless, `${sw} unless`);
+    for (const v of seg.variants || []) checkCond(v.when, `${sw} variant`);
+    for (const sc of seg.scenarios || []) ok((f.scenarios || []).some((x) => x.id === sc), `${sw}: unknown scenario ${sc}`);
+    if (seg.then) nodeExists(seg.then, `${sw} then`);
+    if (seg.stops === "@request") ok(f.segments.some((s) => s.type === "request"), `${sw}: @request needs a request segment`);
+    else if (ok(arr(seg.stops), `${sw}: stops must be an array or "@request"`)) walk(seg.stops, sw);
+    if (seg.concurrentWith) ok(seg.concurrentWith === "response" || f.segments.some((s) => s.id === seg.concurrentWith), `${sw}: concurrentWith unknown`);
+  }
+  for (const sc of f.scenarios || []) {
+    checkCond(sc.when, `${w} scenario ${sc.id}`);
+    if (sc.unless) checkCond(sc.unless, `${w} scenario ${sc.id} unless`);
+    if (sc.turnAt) {
+      ok(["edgeCache", "appCache", "blocker"].includes(sc.turnAt), `${w} scenario ${sc.id}: bad turnAt`);
+      ok(allStops.some((s) => s[sc.turnAt]), `${w} scenario ${sc.id}: no stop flagged ${sc.turnAt}`);
+      ok(str(sc.status) && /^[1-5]\d\d\b/.test(sc.status), `${w} scenario ${sc.id}: status must start with an HTTP code`);
+    }
+  }
+}
+
+// ---------- rules ----------
+const ruleIds = new Set();
+for (const r of C.rules) {
+  const w = `rule ${r.id}`;
+  ok(str(r.id) && !ruleIds.has(r.id), `${w}: missing or duplicate id`); ruleIds.add(r.id);
+  ok(["info", "warn"].includes(r.level), `${w}: level must be info or warn`);
+  ok(TABS.includes(r.tab), `${w}: bad tab`);
+  ok(str(r.text), `${w}: needs text`);
+  ok(arr(r.layers) && r.layers.length && r.layers.every((l) => layerIds.has(l)), `${w}: layers must resolve`);
+  ok(r.when && Object.keys(r.when).length, `${w}: needs a when condition`);
+  checkCond(r.when, w);
+}
+
+// ---------- questions ----------
+const n35 = (a) => arr(a) && a.length >= 3 && a.length <= 5 && a.every(str);
+for (const [id, q] of Object.entries(C.questions)) {
+  const w = `question ${id}`;
+  ok(q.id === id && id.startsWith("q-"), `${w}: id must match key and start with q-`);
+  ok(str(q.title) && str(q.prompt), `${w}: needs title and prompt`);
+  ok(q.requirements && n35(q.requirements.functional) && n35(q.requirements.nonFunctional), `${w}: needs 3-5 functional and 3-5 non-functional requirements`);
+  ok(q.estimate && arr(q.estimate.assumptions) && q.estimate.assumptions.length && arr(q.estimate.formulas) && q.estimate.formulas.length && q.estimate.formulas.every((f) => str(f.label) && str(f.expr) && str(f.result)), `${w}: estimate needs assumptions and formulas {label, expr, result}`);
+  if (ok(q.stack && q.stack.picks && typeof q.stack.picks === "object", `${w}: stack.picks missing`)) {
+    for (const [pk, pv] of Object.entries(q.stack.picks)) {
+      if (ok(C.pickers[pk], `${w}: stack key "${pk}" is not a picker`)) {
+        ok(C.pickers[pk].tab === "infra", `${w}: stack picker "${pk}" is not an Infrastructure picker`);
+        ok(C.pickers[pk].options.includes(pv), `${w}: stack value "${pv}" is not an option of "${pk}"`);
+      }
+    }
+    for (const t of [...(q.stack.on || []), ...(q.stack.off || [])]) ok(C.toggles[t], `${w}: stack toggle "${t}" unknown`);
+    ok(!(q.stack.on || []).some((t) => (q.stack.off || []).includes(t)), `${w}: toggle both on and off`);
+    ok(str(q.stack.why), `${w}: stack.why missing`);
+    // the loaded stack must not trigger a warn rule (a recommended stack should be coherent)
+    const st = SE.defaultStack(C);
+    Object.assign(st.picks, q.stack.picks);
+    for (const t of q.stack.on || []) st.toggles[t] = true;
+    for (const t of q.stack.off || []) st.toggles[t] = false;
+    const warns = C.rules.filter((r) => r.level === "warn" && SE.matches(C, r.when, st)).map((r) => r.id);
+    if (warns.length) warn(`${w}: recommended stack triggers warn rules: ${warns.join(", ")}`);
+  }
+  if (ok(arr(q.blocks) && q.blocks.length >= 3 && q.blocks.length <= 6, `${w}: needs 3-6 building blocks`)) {
+    for (const b of q.blocks) {
+      if (nodeExists(b.id, `${w} blocks`) && C.nodes[b.id]) ok(C.nodes[b.id].layer === "building-blocks" && C.nodes[b.id].kind === "pattern", `${w}: block "${b.id}" is not a building-block pattern`);
+      ok(str(b.why), `${w}: block ${b.id} needs why`);
+    }
+  }
+  ok(arr(q.tradeoffs) && q.tradeoffs.length >= 2 && q.tradeoffs.length <= 4 && q.tradeoffs.every((t) => ["a", "b", "pickA", "pickB"].every((k) => str(t[k]))), `${w}: needs 2-4 tradeoffs {a, b, pickA, pickB}`);
+  ok(arr(q.breaks) && q.breaks.length >= 1 && q.breaks.length <= 3 && q.breaks.every((b) => str(b.title) && str(b.detail) && str(b.mitigation)), `${w}: needs 1-3 breaks {title, detail, mitigation}`);
+  ok(arr(q.ladder) && q.ladder.length === 3 && ["1K", "1M", "100M"].every((u, i) => q.ladder[i] && q.ladder[i].users === u && arr(q.ladder[i].changes) && q.ladder[i].changes.length), `${w}: ladder needs 1K, 1M, 100M with changes`);
+}
+
+// ---------- reachability (warnings) ----------
+const placedSomewhere = new Set();
+for (const l of C.layers) for (const row of l.rows) {
+  for (const r of [row.spine, row.wall, ...(row.left || []), ...(row.right || []), ...(row.nodes || []), ...(row.pair || [])]) if (r && !SE.util.isSlot(r)) placedSomewhere.add(r);
+}
+for (const p of Object.values(C.pickers)) p.options.forEach((o) => placedSomewhere.add(o));
+for (const wd of Object.values(C.widgets)) (wd.nodes || []).forEach((o) => { nodeExists(o, `widget ${wd.id}`); placedSomewhere.add(o); });
+for (const [id, n] of Object.entries(C.nodes)) {
+  const layer = C.layers.find((l) => l.id === n.layer);
+  if (!placedSomewhere.has(id) && !(layer && layer.hidden)) warn(`node ${id}: not drawn in any row or picker (reachable via concept index and links only)`);
+}
+
+// ---------- secrets scan over raw source ----------
+const SECRET_PATTERNS = [
+  [/\b(AKIA|ASIA)[0-9A-Z]{16}\b/, "AWS access key id"],
+  [/aws_secret_access_key\s*[:=]\s*["']?[A-Za-z0-9/+=]{40}/i, "AWS secret access key"],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "private key block"],
+  [/\bsk_live_[0-9a-zA-Z]{10,}/, "Stripe live key"],
+  [/\bgh[pousr]_[A-Za-z0-9]{30,}/, "GitHub token"],
+  [/\bxox[abpr]-[A-Za-z0-9-]{10,}/, "Slack token"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/, "Google API key"],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}/, "encoded JWT (use decoded parts and a fake signature)"]
+];
+for (const f of files) {
+  const src = fs.readFileSync(path.join(ROOT, f), "utf8");
+  for (const [re, label] of SECRET_PATTERNS) ok(!re.test(src), `${f}: looks like a real secret (${label})`);
+}
+
+// ---------- engine: plans ----------
+function stackWith(picks = {}, toggles = {}) {
+  const s = SE.defaultStack(C);
+  Object.assign(s.picks, picks); Object.assign(s.toggles, toggles);
+  return s;
+}
+// --stub: fill pending ids with minimal placeholder nodes so plan checks can run before content exists
+if (process.argv.includes("--stub") && results.pending.size) {
+  const NONE = new Set(["no-cache", "no-pooler", "direct-to-service"]);
+  for (const id of results.pending) {
+    const picker = Object.values(C.pickers).find((p) => p.options.includes(id));
+    const layer = picker ? picker.layer : (C.layers.find((l) => l.rows.some((r) => JSON.stringify(r).includes(`"${id}"`))) || { id: "rail" }).id;
+    C.nodes[id] = { id, tab: "infra", layer, kind: id.startsWith("nacl") || id.startsWith("sg-") ? "wall" : "component", name: id, none: NONE.has(id) || undefined, optional: Object.values(C.toggles).some((t) => t.node === id && t.chip !== false) || undefined };
+  }
+  console.log(`(stubbed ${results.pending.size} pending nodes for plan checks)`);
+  results.pending.clear();
+}
+const missingContent = ALLOW_MISSING && results.pending.size > 0;
+function planOk(flowId, stack, opts, label) {
+  try { return SE.plan(C, flowId, stack, opts); }
+  catch (e) { ok(false, `plan ${label}: threw ${e.message}`); return null; }
+}
+if (C.flows.infra && !missingContent) {
+  const names = (hops) => SE.flatHops(hops).map((h) => h.node);
+  const def = planOk("infra", stackWith(), {}, "default");
+  if (def) {
+    const fwd = names(def.forward);
+    ok(fwd[0] === def.origin, "infra default: forward route starts at the client");
+    ok(["shield", "waf", "cloudfront", "igw", "nacl-public", "sg-lb", "alb", "nacl-private", "sg-app", "ecs-fargate"].every((x) => fwd.includes(x)), `infra default: forward route missing stops (${fwd.join(" → ")})`);
+    const retSkip = def.ret.filter((h) => h.egress === "skip").map((h) => h.node);
+    ok(retSkip.includes("shield") && retSkip.includes("waf"), "infra default: return lane skips Shield and WAF");
+    ok(def.ret.filter((h) => C.nodes[h.node]?.kind === "wall").every((h) => h.node.startsWith("nacl") ? h.egressLabel === EGRESS_LABEL.evaluate : h.egressLabel === EGRESS_LABEL.auto), "infra default: NACL egress = evaluate (stateless), SG egress = auto (stateful)");
+    ok(def.entry && def.entry.node === "cloudfront", "infra default: DNS answers CloudFront");
+    ok(def.segments.some((s) => s.kind === "dns") && def.segments.some((s) => s.kind === "token"), "infra default: DNS and token side trips present");
+    ok((def.touch.shield || []).includes("request") && !(def.touch.shield || []).includes("response"), "infra trace: Shield touches request but not response");
+    const ct = def.touch[def.origin] || [];
+    ok(["request", "response", "dns", "token"].every((t) => ct.includes(t)), `infra trace: client touches its four lines (got ${ct.join(", ")})`);
+    ok(def.sr.forward.length === fwd.length && def.sr.ret.length > 0 && /Route 53/.test(def.sr.dns), "infra sr text: forward, return and DNS present");
+  }
+  const cfOff = planOk("infra", stackWith({}, { cloudfront: false }), {}, "cloudfront off");
+  if (cfOff) { ok(!names(cfOff.forward).includes("cloudfront"), "cloudfront off: removed from route"); ok(cfOff.entry && cfOff.entry.node === "alb", "cloudfront off: DNS answers the load balancer"); }
+  const wafOff = planOk("infra", stackWith({}, { waf: false }), { scenario: "waf-block" }, "waf off");
+  if (wafOff) { ok(!names(wafOff.forward).includes("waf"), "waf off: removed from route"); ok(wafOff.scenarioFallback && !wafOff.turnaround, "waf off: waf-block scenario falls back to a normal request"); }
+  const lam = planOk("infra", stackWith({ compute: "lambda", lb: "api-gateway" }), {}, "lambda");
+  if (lam) { const f = names(lam.forward); ok(!f.includes("nacl-private") && !f.includes("sg-app") && !f.includes("igw"), "lambda + API Gateway: skips private NACL, app SG and IGW"); }
+  const hit = planOk("infra", stackWith(), { scenario: "edge-hit" }, "edge hit");
+  if (hit) { ok(hit.turnaround && hit.turnaround.at === "cloudfront" && names(hit.forward).slice(-1)[0] === "cloudfront", "edge-hit: turns around at CloudFront"); ok(!hit.segments.some((s) => s.kind === "event"), "edge-hit: no async event (compute never reached)"); }
+  const app = planOk("infra", stackWith(), { scenario: "app-hit" }, "app hit");
+  if (app) ok(app.turnaround && app.turnaround.at === "elasticache-valkey", "app-hit: turns around at the cache");
+  const blk = planOk("infra", stackWith(), { scenario: "waf-block" }, "waf block");
+  if (blk) ok(blk.turnaround && blk.turnaround.at === "waf" && /^403/.test(blk.turnaround.status), "waf-block: 403 at WAF");
+  const dynamo = planOk("infra", stackWith({ db: "dynamodb", cache: "no-cache" }), {}, "dynamodb");
+  if (dynamo) { const f = names(dynamo.forward); ok(!f.includes("rds-proxy") && !f.includes("sg-data") && f.includes("dynamodb"), "dynamodb + no cache: no pooler, no data SG"); }
+  const poison = planOk("infra", stackWith(), { scenario: "poison" }, "poison");
+  if (poison) ok(poison.segments.some((s) => s.kind === "dead" && s.thenHop && s.thenHop.node === "dlq"), "poison: retries end in the DLQ");
+  const ws = planOk("infra", stackWith({ realtime: "rt-websocket" }), {}, "websocket");
+  if (ws) ok(ws.segments.some((s) => s.kind === "connection" && s.direction === "both"), "websocket: persistent both-way connection lane");
+  const sp = planOk("infra", stackWith({ realtime: "rt-short-polling" }), {}, "short polling");
+  if (sp) ok(sp.segments.find((s) => s.type === "request").repeat > 1, "short polling: request repeats");
+  // every client, every option, every scenario
+  for (const [pid, p] of Object.entries(C.pickers)) if (p.tab === "infra") for (const o of p.options) {
+    for (const sc of C.flows.infra.scenarios) planOk("infra", stackWith({ [pid]: o }), { scenario: sc.id }, `${pid}=${o} / ${sc.id}`);
+  }
+  // random stacks
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 400; i++) {
+    const picks = {};
+    for (const [pid, p] of Object.entries(C.pickers)) if (p.tab === "infra") picks[pid] = p.options[Math.floor(rnd() * p.options.length)];
+    const st = stackWith(picks, { waf: rnd() > 0.3, cloudfront: rnd() > 0.3, dataloader: rnd() > 0.5 });
+    const pl = planOk("infra", st, { scenario: C.flows.infra.scenarios[i % C.flows.infra.scenarios.length].id }, `random #${i}`);
+    if (!pl) continue;
+    const f = names(pl.forward);
+    ok(f.length >= 2 && f[0] === st.picks.client, `random #${i}: route starts at client`);
+    ok(new Set(f).size === f.length, `random #${i}: no stop visited twice`);
+    ok(pl.ret.every((h) => EGRESS.includes(h.egress)), `random #${i}: return egress valid`);
+    ok(pl.entry, `random #${i}: DNS has an entry point`);
+    if (st.picks.compute === "lambda") ok(!f.includes("nacl-private") && !f.includes("sg-app"), `random #${i}: lambda skips private NACL + app SG`);
+  }
+}
+
+// ---------- engine: frontend persona flows ----------
+if (C.flows["fe-human"] && !missingContent) {
+  const names = (hops) => SE.flatHops(hops).map((h) => h.node);
+  const fe = (persona, picks = {}) => stackWith(Object.assign({ persona }, picks));
+  const segOf = (pl, id) => pl.segments.find((s) => s.id === id);
+  for (const persona of C.pickers.persona.options) {
+    const fid = "fe-" + persona.replace("persona-", "");
+    ok(!!C.flows[fid], `frontend: flow ${fid} exists for ${persona}`);
+    for (const r of C.pickers.render.options) for (const sc of (C.flows[fid]?.scenarios || [])) {
+      const pl = planOk(fid, fe(persona, { render: r }), { scenario: sc.id }, `${fid}/${r}/${sc.id}`);
+      if (pl) ok(pl.forward.length >= 2 && pl.forward[0].node === persona && pl.entry && pl.entry.node === "fe-cdn", `${fid}/${r}/${sc.id}: route starts at the persona, DNS answers with the CDN`);
+    }
+  }
+  const h = planOk("fe-human", fe("persona-human"), {}, "fe-human default");
+  if (h) {
+    const f = names(h.forward);
+    ok(f.join(">") === "persona-human>fe-waf>edge-middleware>fe-cdn>security-headers>render-ssr", `fe-human: request route ${f.join(">")}`);
+    ok(h.ret.find((x) => x.node === "fe-waf")?.egress === "skip", "fe-human: return lane skips the WAF");
+    const rp = segOf(h, "render"), fk = rp && rp.hops.find((x) => x.fork);
+    ok(fk && fk.fork.length === 2 && names(fk.fork[0]).join(">") === "html-doc>dom-tree" && names(fk.fork[1]).join(">") === "css-doc>cssom", "fe-human: HTML→DOM and CSS→CSSOM run as parallel lanes");
+    const after = rp ? rp.hops[rp.hops.indexOf(fk) + 1] : null;
+    ok(after && after.node === "render-tree", "fe-human: parallel lanes converge at the render tree");
+    ok(names(rp.hops).includes("hydration"), "fe-human SSR: hydration on the pipeline");
+    ok(segOf(h, "build") && segOf(h, "build").kind === "build", "fe-human: deploy-time build pipeline");
+  }
+  const csr = planOk("fe-human", fe("persona-human", { render: "render-csr" }), {}, "fe-human csr");
+  if (csr) ok(!names(segOf(csr, "render").hops).includes("hydration"), "fe-human CSR: no hydration step");
+  const ddos = planOk("fe-ddos-bot", fe("persona-ddos-bot"), {}, "fe-ddos default");
+  if (ddos) {
+    ok(ddos.turnaround && ddos.turnaround.at === "fe-waf" && /^429/.test(ddos.turnaround.status), "fe-ddos-bot: default turns around at the WAF with 429");
+    ok(!ddos.segments.some((s) => s.kind === "render"), "fe-ddos-bot: no rendering");
+  }
+  const blk = planOk("fe-ddos-bot", fe("persona-ddos-bot"), { scenario: "waf-block" }, "fe-ddos 403");
+  if (blk) ok(blk.turnaround && /^403/.test(blk.turnaround.status), "fe-ddos-bot: waf-block scenario returns 403");
+  const seo = planOk("fe-seo-bot", fe("persona-seo-bot"), {}, "fe-seo");
+  if (seo) {
+    const all = seo.segments.flatMap((s) => names(s.hops));
+    ok(["robots-txt", "sitemap-xml", "html-metadata", "opengraph", "json-ld"].every((n) => all.includes(n)), "fe-seo-bot: robots.txt, sitemap.xml, metadata, OpenGraph and JSON-LD on the route");
+    ok(!all.includes("hydration"), "fe-seo-bot: no hydration");
+  }
+  const seoCsr = SE.plan(C, "fe-seo-bot", fe("persona-seo-bot", { render: "render-csr" }), {});
+  ok(C.rules.some((r) => r.id === "csr-seo" && SE.matches(C, r.when, fe("persona-seo-bot", { render: "render-csr" }))), "fe-seo-bot + CSR: crawlability warning applies");
+  ok(/empty/.test(SE.flatHops(segOf(seoCsr, "render").hops).find((x) => x.node === "dom-tree").label), "fe-seo-bot + CSR: DOM label says the content is empty");
+  const ai = planOk("fe-ai-agent", fe("persona-ai-agent"), {}, "fe-ai");
+  if (ai) {
+    const all = ai.segments.flatMap((s) => names(s.hops));
+    ok(["llms-txt", "accessibility-tree", "webmcp"].every((n) => all.includes(n)), "fe-ai-agent: llms.txt, accessibility tree and WebMCP on the route");
+  }
+}
+
+// ---------- engine: parallel lanes (synthetic, independent of content) ----------
+{
+  const T = { nodes: {}, layers: [{ id: "t", tab: "frontend", title: "t", blurb: "t", rows: [{ nodes: ["a", "b1", "b2", "c1", "c2", "j"] }] }], pickers: {}, toggles: {}, rules: [], flows: {} };
+  for (const id of ["a", "b1", "b2", "c1", "c2", "j"]) T.nodes[id] = { id, tab: "frontend", layer: "t", kind: "component", name: id };
+  T.flows.t = { id: "t", tab: "frontend", origin: "a", segments: [{ id: "p", kind: "render", type: "pipeline",
+    stops: [{ stop: "a" }, { fork: [[{ stop: "b1" }, { stop: "b2" }], [{ stop: "c1" }, { stop: "c2" }]] }, { stop: "j" }] }] };
+  try {
+    const p = SE.plan(T, "t", SE.defaultStack(T), {});
+    const hops = p.segments[0].hops;
+    ok(hops.length === 3 && hops[1].fork && hops[1].fork.length === 2 && hops[2].node === "j", "engine: pipeline fork resolves into 2 branches converging at the next stop");
+    ok(SE.flatHops(hops).length === 6, "engine: flatHops covers both branches");
+  } catch (e) { ok(false, `engine fork plan threw: ${e.message}`); }
+}
+
+// ---------- spec export ----------
+try {
+  const spec = SE.spec(C, SE.defaultStack(C), { cloud: "aws" });
+  const round = JSON.parse(JSON.stringify(spec));
+  ok(round.schema === "stack-explorer/spec@1" && Object.keys(round.picks).length === Object.keys(C.pickers).length, "spec export: valid JSON with every picker");
+} catch (e) { ok(false, `spec export threw: ${e.message}`); }
+
+// ---------- report ----------
+const counts = {
+  nodes: Object.keys(C.nodes).length,
+  byTab: TABS.map((t) => `${t}=${Object.values(C.nodes).filter((n) => n.tab === t).length}`).join(" "),
+  questions: Object.keys(C.questions).length, rules: C.rules.length, pickers: Object.keys(C.pickers).length, flows: Object.keys(C.flows).length
+};
+console.log(`Stack Explorer check — ${files.length} files loaded`);
+console.log(`catalog: ${counts.nodes} nodes (${counts.byTab}), ${counts.questions} questions, ${counts.pickers} pickers, ${counts.rules} rules, ${counts.flows} flows`);
+if (results.pending.size) console.log(`pending (not written yet, --allow-missing): ${results.pending.size} node ids${missingContent ? "; route/plan checks deferred until content exists" : ""}`);
+if (!QUIET || results.warn.length < 30) for (const w of results.warn) console.log(`WARN  ${w}`);
+for (const f of results.fail) console.log(`FAIL  ${f}`);
+console.log(`\n${results.pass} passed, ${results.fail.length} failed, ${results.warn.length} warnings`);
+process.exit(results.fail.length ? 1 : 0);

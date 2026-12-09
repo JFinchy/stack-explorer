@@ -1,0 +1,620 @@
+/* In-page behaviour suite for Stack Explorer. Injected by tests/run-browser.mjs via `agent-browser eval`.
+   Usage inside the page: await window.__runSuite(["infra", "sd", ...]) -> { passed, failed: [{ name, error }] } */
+(function () {
+  "use strict";
+  var C = window.CATALOG, SE = window.SE, App = window.App;
+  var tests = [];
+  function T(group, name, fn) { tests.push({ group: group, name: group + ": " + name, fn: fn }); }
+  function ok(c, msg) { if (!c) throw new Error(msg || "assertion failed"); }
+  function eq(a, b, msg) { if (a !== b) throw new Error((msg || "expected equal") + " — got " + JSON.stringify(a) + ", want " + JSON.stringify(b)); }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function raf() { return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }); }
+  function infra() { return App.views.infra; }
+  function reset() {
+    if (App.Modal.isOpen()) App.Modal.close();
+    $$("dialog[open]").forEach(function (d) { d.close(); });
+    var d = SE.defaultStack(C);
+    App.state.stack.picks = d.picks; App.state.stack.toggles = d.toggles;
+    App.state.cloud = "aws"; App.state.scenario = "miss"; App.state.scenarios = {}; App.state.follow = false; App.loadNotice = null; App.state.motion = true; App.state.widget = {}; App.state.throughput = {};
+    $$("#cloud-toggle button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cloud") === "aws" ? "true" : "false"); });
+    if (App.state.tab !== "infra") App.switchTab("infra");
+    infra().pause();
+    App.emit({ type: "reset" });
+  }
+  function chip(id) { return $('#panel-infra [data-node="' + id + '"].chip, #panel-infra [data-node="' + id + '"].wall') || $('#panel-infra .rail [data-node="' + id + '"]'); }
+  function names(hops) { return SE.flatHops(hops).map(function (h) { return h.node; }); }
+  function announced() { return $("#announcer").textContent; }
+
+  /** Play one cycle fast and record flow events. */
+  function playRecorded(view, scale) {
+    var events = [];
+    var orig = view.cfg.onFlowEvent;
+    view.cfg.onFlowEvent = function (t, d) { events.push({ t: t, d: d }); };
+    window.Flow.timeScale = scale || 40;
+    view.pause();
+    return view.flow.play().then(function () {
+      window.Flow.timeScale = 1; view.cfg.onFlowEvent = orig; return events;
+    }, function (e) { window.Flow.timeScale = 1; view.cfg.onFlowEvent = orig; throw e; });
+  }
+
+  // ======================= INFRA =======================
+  ["client-mobile", "client-spa", "client-partner"].forEach(function (cl) {
+    T("route", "request lights every stop and returns on its own lane from " + cl, function () {
+      reset(); App.setPick("client", cl, { silent: true });
+      var v = infra(), plan = v.plan;
+      eq(plan.origin, cl, "origin");
+      var fwd = names(plan.forward);
+      ["shield", "waf", "cloudfront", "igw", "nacl-public", "sg-lb", "alb", "nacl-private", "sg-app", "bff", "ecs-fargate", "sg-data", "elasticache-valkey", "rds-proxy", "aurora-postgres"].forEach(function (id) { ok(fwd.indexOf(id) !== -1, "forward missing " + id); });
+      return playRecorded(v).then(function (ev) {
+        var fwdHits = ev.filter(function (e) { return e.t === "hop" && e.d.phase === "forward"; }).map(function (e) { return e.d.node; });
+        var reps = plan.segments.filter(function (sg) { return sg.type === "request"; })[0].repeat || 1;
+        eq(fwdHits.length, fwd.length * reps, "forward hops × " + reps + " repeats (short polling)");
+        eq(fwdHits.slice(0, fwd.length).join(">"), fwd.join(">"), "forward pulse order");
+        var retHits = ev.filter(function (e) { return e.t === "hop" && e.d.phase === "return"; }).map(function (e) { return e.d.node; });
+        var skipped = ev.filter(function (e) { return e.t === "hop" && e.d.phase === "return-skip"; }).map(function (e) { return e.d.node; });
+        ok(skipped.indexOf("shield") !== -1 && skipped.indexOf("waf") !== -1, "return skips Shield and WAF: " + skipped);
+        ok(retHits.indexOf("shield") === -1 && retHits.indexOf("waf") === -1, "Shield/WAF not lit on return");
+        ok(retHits.indexOf("nacl-private") !== -1 && retHits.indexOf("sg-app") !== -1, "walls evaluated on return");
+        ok(ev.some(function (e) { return e.t === "dns"; }), "DNS loop ran before the first request");
+        var resp = $$('#panel-infra .lane[data-route="response"]');
+        var req = $$('#panel-infra .lane[data-route="request"]');
+        ok(resp.length > 0 && req.length > 0, "request and response lanes drawn");
+      });
+    });
+  });
+
+  T("route", "return lane is offset 14 px right of the request lane", function () {
+    reset();
+    var v = infra();
+    var req = v.flow.routes.filter(function (r) { return r.tag === "request"; })[0];
+    var ret = v.flow.routes.filter(function (r) { return r.tag === "response"; })[0];
+    var legReq = req.legs.filter(function (l) { return l.from === "igw" && l.to === "nacl-public"; })[0];
+    var legRet = ret.legs.filter(function (l) { return l.from === "nacl-public" && l.to === "igw"; })[0];
+    ok(legReq && legRet, "legs exist");
+    var a = legReq.path.getPointAtLength(legReq.len / 2), b = legRet.path.getPointAtLength(legRet.len / 2);
+    ok(Math.abs((b.x - a.x) - 14) < 0.6, "offset is " + (b.x - a.x));
+  });
+
+  T("route", "egress labels: NACL stateless, security group stateful", function () {
+    reset();
+    var nacl = chip("nacl-private").querySelector(".wall-return"), sg = chip("sg-app").querySelector(".wall-return");
+    ok(nacl && /egress rules checked \(stateless\)/.test(nacl.textContent), "NACL label");
+    ok(sg && /reply allowed \(stateful\)/.test(sg.textContent), "SG label");
+    var ret = $$('#sr-route-infra [data-sr="return"] li').map(function (li) { return li.textContent; }).join("\n");
+    ok(/AWS Shield.*skipped on the way back/.test(ret) && /WAF.*skipped on the way back/.test(ret), "SR return list marks Shield/WAF skipped");
+    ok(/egress rules checked \(stateless\)/.test(ret) && /reply allowed \(stateful\)/.test(ret), "SR return list has egress labels");
+  });
+
+  T("pills", "status pills on the edges match each hop", function () {
+    reset();
+    function pills(id) { var cell = chip(id).closest(".spine"); return $$(".pill .code", cell).map(function (p) { return p.textContent; }).join(","); }
+    eq(pills("waf"), "403,429", "WAF");
+    eq(pills("cloudfront"), "200,304,502,504", "CloudFront");
+    eq(pills("alb"), "502,503,504", "ALB");
+    ok(/500/.test(pills("ecs-fargate")) && /503/.test(pills("ecs-fargate")), "compute 500/503");
+    ok(/401/.test(pills("bff")), "401 at the auth-checking middle layer");
+    App.setPick("lb", "api-gateway", { silent: true });
+    ok(/401/.test(pills("api-gateway")) && /429/.test(pills("api-gateway")), "API Gateway 401/429");
+    App.setPick("lb", "nlb", { silent: true });
+    eq(pills("nlb"), "TCP", "NLB has no HTTP status");
+    ok($$("#panel-infra .pill.ok").length > 0 && $$("#panel-infra .pill.err").length > 0, "both colours present");
+  });
+
+  T("turnaround", "CloudFront hit, app cache hit and WAF block turn the request around", function () {
+    reset();
+    var v = infra();
+    App.state.scenario = "edge-hit"; App.emit({ type: "scenario" });
+    eq(v.plan.turnaround.at, "cloudfront");
+    return playRecorded(v).then(function (ev) {
+      ok(ev.some(function (e) { return e.t === "turnaround" && /200/.test(e.d.status); }), "edge-hit turnaround event");
+      ok(!ev.some(function (e) { return e.t === "hop" && e.d.node === "alb"; }), "never reaches the ALB");
+      App.state.scenario = "waf-block"; App.emit({ type: "scenario" });
+      eq(v.plan.turnaround.at, "waf");
+      ok(/^403/.test(v.plan.turnaround.status), "403");
+      App.state.scenario = "app-hit"; App.emit({ type: "scenario" });
+      eq(v.plan.turnaround.at, "elasticache-valkey");
+    });
+  });
+
+  T("dns", "DNS loop before the first request, cached within TTL, again after 15 s", function () {
+    reset();
+    var v = infra();
+    v.flow.dnsAt = {}; v.flow.tokenDone = {};
+    return playRecorded(v).then(function (ev1) {
+      var d = ev1.filter(function (e) { return e.t === "dns"; })[0];
+      ok(d && d.d.entry.node === "cloudfront", "first answer is CloudFront");
+      ok(ev1.indexOf(d) < ev1.findIndex(function (e) { return e.t === "hop" && e.d.phase === "forward" && e.d.node === "shield"; }), "DNS before the request");
+      return playRecorded(v);
+    }).then(function (ev2) {
+      ok(!ev2.some(function (e) { return e.t === "dns"; }) && ev2.some(function (e) { return e.t === "dns-cached"; }), "second request uses cached answer");
+      v.flow.dnsAt[v.plan.origin] = Date.now() - 16000;
+      return playRecorded(v);
+    }).then(function (ev3) {
+      ok(ev3.some(function (e) { return e.t === "dns"; }), "DNS again after the TTL");
+      App.setToggle("cloudfront", false, { silent: true });
+      eq(v.plan.entry.node, "alb", "answer is the load balancer when CloudFront is off");
+      ok(/Application Load Balancer/.test(v.plan.segments[0].label), "label names the load balancer");
+      ok(/Route 53/.test($('#sr-route-infra [data-sr="dns"]').textContent), "sr DNS sentence");
+    });
+  });
+
+  T("trace", "hover/focus highlights exactly the routes that touch a component", function () {
+    reset();
+    var v = infra();
+    function tagsLit() { var s = {}; $$('#panel-infra .lane.traced').forEach(function (p) { s[p.getAttribute("data-route")] = true; }); return Object.keys(s).sort().join(","); }
+    chip("client-spa").dispatchEvent(new MouseEvent("mouseenter"));
+    eq(tagsLit(), "dns,request,response,token", "client: four lines");
+    chip("client-spa").dispatchEvent(new MouseEvent("mouseleave"));
+    eq($$('#panel-infra .lane.traced').length, 0, "cleared on leave");
+    chip("shield").focus();
+    eq(tagsLit(), "request", "Shield: request lane only, no return lane");
+    chip("shield").blur();
+    chip("ecs-fargate").dispatchEvent(new MouseEvent("mouseenter"));
+    eq(tagsLit(), "event,request,response", "compute: request, response, async events");
+    chip("ecs-fargate").dispatchEvent(new MouseEvent("mouseleave"));
+    chip("route53").dispatchEvent(new MouseEvent("mouseenter"));
+    eq(tagsLit(), "dns", "Route 53: DNS only");
+    ok($("#stage-infra").classList.contains("tracing"), "others dimmed");
+    chip("route53").dispatchEvent(new MouseEvent("mouseleave"));
+  });
+
+  ["waf", "cloudfront"].forEach(function (t) {
+    T("optional", t + " switch reroutes and updates rules, summary and announcement", function () {
+      reset();
+      var sw = $('#panel-infra [data-focus-key="switch:' + t + '"]');
+      ok(sw && sw.getAttribute("role") === "switch" && sw.getAttribute("aria-checked") === "true", "switch on");
+      sw.click();
+      var v = infra();
+      ok(names(v.plan.forward).indexOf(t) === -1, "removed from route");
+      ok(chip(t).classList.contains("is-off"), "dashed/struck chip");
+      eq($('#panel-infra [data-focus-key="switch:' + t + '"]').getAttribute("aria-checked"), "false", "switch off");
+      eq(document.activeElement && document.activeElement.getAttribute("data-focus-key"), "switch:" + t, "focus kept on switch");
+      ok($('#panel-infra [data-rule="' + (t === "waf" ? "waf-off" : "cloudfront-off") + '"]'), "rule shown");
+      eq($('#stack-summary [data-toggle="' + t + '"]').textContent, "off", "summary");
+      return wait(120).then(function () { ok(new RegExp((t === "waf" ? "WAF" : "CloudFront") + " off").test(announced()), "announced: " + announced()); });
+    });
+  });
+
+  T("modal", "every component, wall, pattern and building block opens all seven sections", function () {
+    reset();
+    var bad = [];
+    Object.keys(C.nodes).forEach(function (id) {
+      App.Modal.open(id, { opener: document.body });
+      var secs = $$("#modal [data-section]");
+      if (secs.length !== 7) bad.push(id + " has " + secs.length + " sections");
+      secs.forEach(function (s, i) {
+        if (s.getAttribute("data-section") !== String(i + 1)) bad.push(id + " section order");
+        var txt = s.textContent.replace(/^\d\.\s*[^\n]*?(?=\S)/, "");
+        if (s.textContent.trim().length < 30) bad.push(id + " section " + (i + 1) + " is thin");
+      });
+      App.Modal.close();
+    });
+    ok(!bad.length, bad.slice(0, 8).join("; "));
+  });
+
+  T("modal", "focus returns to the opener; re-rendered opener falls back by focus key, then chip", function () {
+    reset();
+    var c = chip("alb");
+    c.focus(); c.click();
+    ok(App.Modal.isOpen(), "open");
+    App.Modal.close();
+    eq(document.activeElement, chip("alb"), "back on the chip");
+    // re-render while open: use "Use this in my stack" from the learn link
+    var link = $('#panel-infra [data-focus-key="learn:lb"]');
+    link.focus(); link.click();
+    $('#modal [data-connect="nlb"]') ? $('#modal [data-connect="nlb"]').click() : App.Modal.open("nlb");
+    var use = $('#modal [data-focus-key="use-in-stack"]');
+    ok(use, "Not in your stack notice for NLB");
+    ok(/Not in your stack right now/.test($("#modal").textContent), "notice text");
+    use.click();
+    eq(App.state.stack.picks.lb, "nlb", "picked NLB");
+    ok(!link.isConnected, "opener was re-rendered");
+    App.Modal.close();
+    eq(document.activeElement && document.activeElement.getAttribute("data-focus-key"), "learn:lb", "focus by focus key");
+    // opener without a key that disappears -> chip fallback
+    var tmp = document.createElement("button"); document.body.appendChild(tmp); tmp.focus();
+    App.Modal.open("igw", { opener: tmp }); tmp.remove(); App.Modal.close();
+    eq(document.activeElement, chip("igw"), "chip fallback");
+    // node with no chip -> owning picker
+    var tmp2 = document.createElement("button"); document.body.appendChild(tmp2);
+    App.Modal.open("ha-single-az", { opener: tmp2 }); tmp2.remove(); App.Modal.close();
+    ok(document.activeElement && document.activeElement.closest('[data-picker="ha"]'), "picker fallback");
+    // nothing at all -> band heading
+    var tmp3 = document.createElement("button"); document.body.appendChild(tmp3);
+    App.Modal.open("user-token-auth", { opener: tmp3 }); tmp3.remove(); App.Modal.close();
+    eq(document.activeElement && document.activeElement.id, "band-title-auth", "band heading fallback");
+  });
+
+  T("modal", "Back walks connect-link history; backdrop closes only for a press that started on it; non-applicable explains", function () {
+    reset();
+    App.Modal.open("alb", { opener: chip("alb") });
+    $('#modal [data-connect="cloudfront"]').click();
+    ok(/CloudFront/.test($("#modal-title").textContent), "navigated");
+    $("#modal-back").click();
+    ok(/Application Load Balancer/.test($("#modal-title").textContent), "back to ALB");
+    var dlg = $("#modal");
+    $(".modal-body", dlg).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    dlg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    ok(dlg.open, "drag that started inside does not close");
+    dlg.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    dlg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    ok(!dlg.open, "backdrop press closes");
+    App.Modal.open("eks-ingress-controller", { opener: document.body });
+    ok(/applies when Compute is Amazon EKS/i.test($("#modal").textContent) || /applies when Compute is .*EKS/.test($("#modal").textContent), "explains which pick applies");
+    App.Modal.close();
+    App.setPick("compute", "lambda", { silent: true });
+    App.Modal.open("nacl-private", { opener: document.body });
+    ok(/Skipped on the current route/.test($("#modal").textContent), "skip explanation");
+    App.Modal.close();
+  });
+
+  T("pickers", "every picker cycles with arrows and dots and updates diagram, rules and summary", function () {
+    reset();
+    var bad = [];
+    Object.keys(C.pickers).forEach(function (pid) {
+      var p = C.pickers[pid];
+      if (p.tab !== "infra" || p.display !== "cards") return;
+      if (!SE.pickerVisible(C, pid, App.state.stack)) App.setPick("db", "aurora-postgres", { silent: true });
+      var before = App.state.stack.picks[pid];
+      var next = $('#panel-infra [data-focus-key="arrow:' + pid + ':next"]');
+      if (!next) { bad.push(pid + ": no next arrow"); return; }
+      next.click();
+      var after = App.state.stack.picks[pid];
+      if (after === before) bad.push(pid + ": next did nothing");
+      var dot = $('#panel-infra [data-picker="' + pid + '"] [aria-checked="true"]');
+      if (!dot || dot.getAttribute("data-focus-key") !== "dot:" + pid + ":" + after) bad.push(pid + ": dot not updated");
+      var dd = $('#stack-summary [data-pick="' + pid + '"]');
+      if (!dd || dd.textContent !== App.nodeName(after)) bad.push(pid + ": summary not updated");
+      $('#panel-infra [data-focus-key="arrow:' + pid + ':prev"]').click();
+      if (App.state.stack.picks[pid] !== before) bad.push(pid + ": prev did not return");
+      // dots
+      var lastDot = $$('#panel-infra [data-picker="' + pid + '"] .dot').pop();
+      lastDot.click();
+      if (App.state.stack.picks[pid] !== p.options[p.options.length - 1]) bad.push(pid + ": dot click");
+    });
+    // diagram follows the pick
+    App.setPick("compute", "lambda", { silent: true });
+    if (!chip("lambda")) bad.push("lambda chip not drawn");
+    if (chip("nacl-private") && !chip("nacl-private").classList.contains("skipped")) bad.push("private NACL not marked skipped for Lambda");
+    App.setPick("lb", "nlb", { silent: true });
+    if (!$('#panel-infra [data-rule="nlb-lambda"]')) bad.push("rule nlb-lambda missing");
+    ok(!bad.length, bad.join("; "));
+  });
+
+  T("pickers", "arrow keys move focus to the newly selected dot and announce", function () {
+    reset();
+    var dot = $('#panel-infra [data-focus-key="dot:lb:alb"]');
+    dot.focus();
+    dot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    eq(App.state.stack.picks.lb, "nlb");
+    eq(document.activeElement && document.activeElement.getAttribute("data-focus-key"), "dot:lb:nlb", "focus on new dot");
+    return wait(120).then(function () { ok(/Load balancer \/ API entry set to Network Load Balancer/.test(announced()), "announced: " + announced()); });
+  });
+
+  T("realtime", "real-time picker changes the main animation", function () {
+    reset();
+    var v = infra();
+    eq(v.plan.segments.filter(function (s) { return s.type === "request"; })[0].repeat, 3, "short polling repeats");
+    App.setPick("realtime", "rt-long-polling", { silent: true });
+    var rq = v.plan.segments.filter(function (s) { return s.type === "request"; })[0];
+    ok(rq.holdAt === "works" && rq.repeat === 2, "long polling holds then re-opens");
+    App.setPick("realtime", "rt-websocket", { silent: true });
+    ok(v.plan.segments.some(function (s) { return s.kind === "connection" && s.direction === "both"; }), "websocket both ways");
+    ok($$('#panel-infra .lane.k-connection').length > 0, "connection lane drawn");
+    App.setPick("realtime", "rt-sse", { silent: true });
+    ok(v.plan.segments.some(function (s) { return s.kind === "connection" && s.direction === "down"; }), "sse down only");
+    return playRecorded(v, 60).then(function (ev) { ok(ev.some(function (e) { return e.t === "done"; }), "plays to the end"); });
+  });
+
+  T("widgets", "DataLoader switch collapses duplicate calls into one batched call", function () {
+    reset();
+    var w = $('#panel-infra [data-widget="dataloader"]');
+    ok(/2/.test($(".readout .big", w).textContent), "on: 2 calls");
+    $('[data-focus-key="switch:dataloader-widget"]', w).click();
+    w = $('#panel-infra [data-widget="dataloader"]');
+    eq($(".readout .big", w).textContent, String(C.nodes.dataloader.extras.demo.withoutCalls.length), "off: N+1 calls");
+    ok(/per request/i.test(w.textContent) && /not shared/i.test(w.textContent), "per-request cache stated");
+  });
+
+  T("widgets", "infra widgets render and react", function () {
+    reset();
+    var P = $("#panel-infra");
+    eq($$('[data-widget="cidr-grid"] svg rect', P).length, 256, "CIDR grid 256 blocks");
+    ok($$('[data-widget="realtime-timeline"] .rt-msg', P).length >= 2, "timeline messages");
+    ok(/fake-signature/.test($('[data-widget="jwt-anatomy"]', P).textContent), "JWT parts");
+    $('[data-focus-key="az-fail"]', P).click();
+    ok(/AZ a is down/.test($('#panel-infra [data-widget="subnets-az"]').textContent), "AZ failure");
+    var slider = $("#throughput-slider");
+    slider.value = 10; slider.dispatchEvent(new Event("input")); slider.dispatchEvent(new Event("change"));
+    ok(/2,000 req\/s/.test($("#throughput-readout").textContent), "throughput formula: " + $("#throughput-readout").textContent);
+    ok(/2,000 requests\/s/.test($('#stack-summary [data-summary="throughput"]').textContent), "summary throughput");
+    $('[data-focus-key="cache-read"]').click();
+    ok(/MISS/.test($('#panel-infra [data-widget="cache-aside"]').textContent) && /SET/.test($('#panel-infra [data-widget="cache-aside"]').textContent), "miss then set");
+    $('[data-focus-key="cache-read"]').click();
+    ok(/HIT/.test($('#panel-infra [data-widget="cache-aside"]').textContent), "hit");
+    var q = App.state.stack.picks.queue;
+    eq($$('#panel-infra [data-widget="dlq-retries"] ol li').length, C.nodes[q].extras.retry.maxAttempts + 1, "DLQ steps");
+    ["aurora-postgres", "dynamodb", "documentdb"].forEach(function (db) {
+      App.setPick("db", db, { silent: true });
+      ["ha-single-az", "ha-multi-az", "ha-multi-region"].forEach(function (ha) {
+        App.setPick("ha", ha, { silent: true });
+        var el = $('#panel-infra [data-widget="ha"] [data-ha-text]');
+        eq(el.getAttribute("data-ha-text"), db + ":" + ha, "HA widget follows engine");
+        eq(el.textContent, C.nodes[db].extras.ha[ha], "HA text matches " + db + "/" + ha);
+      });
+    });
+  });
+
+  T("cloud", "cloud toggle swaps every Infra component to its GCP equivalent", function () {
+    reset();
+    $('#cloud-toggle [data-cloud="gcp"]').click();
+    var bad = [];
+    $$("#panel-infra [data-node].chip").forEach(function (c) {
+      var n = C.nodes[c.getAttribute("data-node")];
+      if (n.layer === "clients") return;   // devices keep their names; the GCP note is in the modal
+      var full = $(".chip-name .full", c).textContent;
+      if (full !== n.gcp.name.replace(/\s*\(.*\)\s*$/, "")) bad.push(n.id);
+    });
+    $$("#panel-infra .wall").forEach(function (w) { var n = C.nodes[w.getAttribute("data-node")]; if ($(".wall-name", w).textContent !== n.gcp.name.replace(/\s*\(.*\)\s*$/, "")) bad.push(n.id); });
+    ok(!bad.length, "not swapped: " + bad.join(", "));
+    ok($$("#panel-infra .gcp-notes dd").length > 10, "GCP notes listed");
+    App.Modal.open("alb", { opener: document.body });
+    ok(/Cloud Load Balancing/.test($("#modal-title").textContent), "modal title in GCP");
+    App.Modal.close();
+    $('#cloud-toggle [data-cloud="aws"]').click();
+  });
+
+  T("spec", "Export spec produces valid JSON describing the current selection", function () {
+    reset();
+    App.setPick("compute", "eks", { silent: true });
+    App.setToggle("waf", false, { silent: true });
+    $("#export-spec").click();
+    var spec = JSON.parse($("#spec-json").textContent);
+    eq(spec.schema, "stack-explorer/spec@1");
+    eq(spec.picks.compute.value, "eks");
+    eq(spec.toggles.waf, false);
+    ok(spec.rules.some(function (r) { return r.id === "waf-off"; }), "rules included");
+    ok(Object.keys(spec.picks).length === Object.keys(C.pickers).length, "every picker");
+    $("#spec-dialog").close();
+  });
+
+  T("motion", "Motion off draws static arrows; widgets render complete", function () {
+    reset();
+    $("#motion-toggle").click();
+    ok(!App.state.motion, "motion off");
+    var lanes = $$('#panel-infra .lane[data-route="request"], #panel-infra .lane[data-route="response"], #panel-infra .lane[data-route="dns"]');
+    ok(lanes.length > 5 && lanes.every(function (l) { return /url\(#arrow-/.test(l.getAttribute("marker-end") || ""); }), "static arrows on forward, return and DNS");
+    ok($("#stage-infra").classList.contains("flow-static"), "static class");
+    var pb = $('[data-focus-key="play:infra"]');
+    ok(pb && !pb.disabled && /Turn motion on/.test(pb.textContent), "play button offers to turn motion on");
+    ok($$('#panel-infra [data-widget="realtime-timeline"] .rt-msg').every(function (g) { return g.getAttribute("opacity") === "1"; }), "timeline complete without motion");
+    ok($$('#panel-infra [data-widget="dataloader"] ol li').every(function (li) { return li.style.opacity === "1"; }), "dataloader complete");
+    $("#motion-toggle").click();
+    ok(App.state.motion, "motion back on");
+    infra().pause();
+  });
+
+  T("index", "concept index searches, filters by tab, counts and jumps to the modal", function () {
+    reset();
+    $("#index-open").click();
+    var count = function () { return parseInt($("#index-count").textContent, 10); };
+    var infraCount = Object.keys(C.nodes).filter(function (id) { return C.nodes[id].tab === "infra"; }).length;
+    eq(count(), infraCount, "current tab count");
+    $('#index-dialog [data-scope="all"]').click();
+    eq(count(), Object.keys(C.nodes).length, "all tabs");
+    var s = $("#index-search"); s.value = "load balancer"; s.dispatchEvent(new Event("input"));
+    ok(count() >= 2 && count() < 20, "search narrows: " + count());
+    $("#index-list button").click();
+    ok(App.Modal.isOpen(), "jumped to modal");
+    App.Modal.close();
+    s.value = "";
+  });
+
+  T("sr", "screen-reader route lists", function () {
+    reset();
+    ok($$('#sr-route-infra [data-sr="forward"] li').length === names(infra().plan.forward).length, "forward list");
+    ok($$('#sr-route-infra [data-sr="return"] li').length > 5, "return list");
+    ok(/429/.test($('#sr-route-infra [data-sr="forward"]').textContent), "status codes in SR list");
+  });
+
+  // ======================= SYSTEM DESIGN =======================
+  T("sd", "every question has seven sections and Load this stack applies it", function () {
+    reset();
+    App.switchTab("system-design");
+    var bad = [];
+    Object.keys(C.questions).forEach(function (qid) {
+      var card = $('#panel-system-design [data-question="' + qid + '"]');
+      if (!card) { bad.push(qid + " card missing"); return; }
+      if ($$("[data-qsec]", card).length !== 7) bad.push(qid + " sections");
+      if (!/Illustrative/.test(card.textContent)) bad.push(qid + " not labelled illustrative");
+    });
+    Object.keys(C.questions).forEach(function (qid) {
+      App.switchTab("system-design");
+      $('#panel-system-design [data-load="' + qid + '"]').click();
+      var q = C.questions[qid];
+      if (App.state.tab !== "infra") bad.push(qid + ": did not switch tab");
+      Object.keys(q.stack.picks).forEach(function (p) { if (App.state.stack.picks[p] !== q.stack.picks[p]) bad.push(qid + ": " + p); });
+      (q.stack.off || []).forEach(function (t) { if (SE.isOn(C, App.state.stack, t)) bad.push(qid + ": " + t + " should be off"); });
+      if ($('#stack-summary [data-pick="compute"]').textContent !== App.nodeName(q.stack.picks.compute)) bad.push(qid + ": summary");
+    });
+    ok(!bad.length, bad.slice(0, 6).join("; "));
+    eq(location.hash, "", "on the Infrastructure tab");
+    return wait(120).then(function () { ok(/Loaded the stack for/.test(announced()), "announced"); });
+  });
+
+  T("sd", "system design widgets work", function () {
+    reset();
+    App.switchTab("system-design");
+    var P = $("#panel-system-design");
+    $('[data-focus-key="ring-add"]', P).click();
+    var r = $('#panel-system-design [data-ring="result"]').textContent;
+    var m = /(\d+) \/ 24 keys moved.*?(\d+) \/ 24/.exec(r);
+    ok(m && +m[1] < +m[2], "consistent hashing moves fewer keys than modulo: " + r);
+    var res5 = App.tokenBucket(5, 2, [0, 0, 0, 0, 0, 0, 0, 0]);
+    eq(res5.filter(function (x) { return !x.ok; }).length, 3, "burst of 8 against bucket 5 → 3 × 429");
+    ok(/429/.test($('#panel-system-design [data-tb="result"]').textContent), "token bucket readout");
+    var tb = $("#tb-burst"); tb.value = 10; tb.dispatchEvent(new Event("change"));
+    ok(/10 × 429|[0-9]+ × 429/.test($('#panel-system-design [data-tb="result"]').textContent), "slider recomputes");
+    $('#panel-system-design [data-focus-key="fo-celeb"]').click();
+    ok(/10,000,000/.test($('#panel-system-design [data-fo="result"]').textContent), "celebrity fan-out cost");
+    $('#panel-system-design [data-focus-key="idem-without"]').click();
+    ok(/2 charges/.test($('#panel-system-design [data-idem="result"]').textContent), "two charges without key");
+    $('#panel-system-design [data-focus-key="idem-with"]').click();
+    ok(/1 charge/.test($('#panel-system-design [data-idem="result"]').textContent), "one charge with key");
+    App.switchTab("infra");
+  });
+
+  // ======================= FRONTEND =======================
+  function fe() { return App.views.frontend; }
+  function feChip(id) { return $('#panel-frontend [data-node="' + id + '"]'); }
+  function persona(id) { $('#panel-frontend [data-focus-key="seg:persona:' + id + '"]').click(); }
+  function feReset() { reset(); App.switchTab("frontend"); fe().pause(); }
+
+  T("frontend", "persona switching changes the route and the turnaround", function () {
+    feReset();
+    eq(fe().plan.flowId, "fe-human");
+    var human = names(fe().plan.forward).join(">");
+    eq(human, "persona-human>fe-waf>edge-middleware>fe-cdn>security-headers>render-ssr", "human route");
+    ok(!fe().plan.turnaround, "human: no turnaround");
+    persona("persona-ddos-bot");
+    eq(fe().plan.flowId, "fe-ddos-bot");
+    ok(fe().plan.turnaround && fe().plan.turnaround.at === "fe-waf" && /^429/.test(fe().plan.turnaround.status), "DDoS: 429 at the WAF");
+    ok(!fe().plan.segments.some(function (sg) { return sg.kind === "render"; }), "DDoS: nothing renders");
+    var sel = $("#scenario-frontend"); sel.value = "waf-block"; sel.dispatchEvent(new Event("change"));
+    ok(/^403/.test(fe().plan.turnaround.status), "DDoS: 403 scenario");
+    eq(App.state.scenario, "miss", "Infrastructure scenario untouched");
+    persona("persona-seo-bot");
+    var all = fe().plan.segments.map(function (sg) { return names(sg.hops); }).reduce(function (a, b) { return a.concat(b); }, []);
+    ok(["robots-txt", "sitemap-xml", "opengraph", "json-ld"].every(function (n) { return all.indexOf(n) !== -1; }), "SEO bot: discovery files and metadata");
+    persona("persona-ai-agent");
+    all = fe().plan.segments.map(function (sg) { return names(sg.hops); }).reduce(function (a, b) { return a.concat(b); }, []);
+    ok(["llms-txt", "accessibility-tree", "webmcp"].every(function (n) { return all.indexOf(n) !== -1; }), "AI agent: llms.txt, accessibility tree, WebMCP");
+    ok(feChip("persona-ai-agent").classList.contains("selected-client"), "selected persona highlighted");
+    ok(/AI agent/.test($("[data-persona-note]").textContent), "persona note updates");
+  });
+
+  T("frontend", "DOM and CSSOM animate in parallel and converge at the render tree", function () {
+    feReset();
+    var v = fe(), t = {};
+    v.flow.tokenDone = {}; v.flow.dnsAt = {};
+    var orig = v.cfg.onFlowEvent;
+    v.cfg.onFlowEvent = function (type, d) { if (type === "hop" && t[d.node] == null) t[d.node] = performance.now(); };
+    window.Flow.timeScale = 30;
+    return v.flow.play().then(function () {
+      window.Flow.timeScale = 1; v.cfg.onFlowEvent = orig;
+      ["html-doc", "css-doc", "dom-tree", "cssom", "render-tree"].forEach(function (n) { ok(t[n] != null, n + " lit"); });
+      ok(Math.abs(t["html-doc"] - t["css-doc"]) < 60, "HTML and CSS lanes start together (" + Math.round(Math.abs(t["html-doc"] - t["css-doc"])) + " ms apart)");
+      ok(t["css-doc"] < t["dom-tree"] && t["html-doc"] < t["cssom"], "the two lanes overlap in time");
+      ok(t["render-tree"] >= t["dom-tree"] && t["render-tree"] >= t["cssom"], "render tree waits for both");
+      ok(t.bundler != null && t.bundler < t["fe-waf"], "build runs before the first visit");
+    }, function (e) { window.Flow.timeScale = 1; v.cfg.onFlowEvent = orig; throw e; });
+  });
+
+  T("frontend", "rendering picker changes hydration; CSR warns the SEO bot", function () {
+    feReset();
+    App.setPick("render", "render-csr", { silent: true });
+    ok(names(fe().plan.segments.filter(function (sg) { return sg.id === "render"; })[0].hops).indexOf("hydration") === -1, "CSR: no hydration hop");
+    persona("persona-seo-bot");
+    ok($('#panel-frontend [data-rule="csr-seo"]'), "csr-seo warning shown");
+    App.setPick("render", "render-islands", { silent: true });
+    persona("persona-human");
+    ok(/islands hydrate/.test(fe().plan.segments.filter(function (sg) { return sg.id === "render"; })[0].hops.filter(function (x) { return x.node === "hydration"; })[0].label), "islands hydration label");
+  });
+
+  T("frontend", "frontend widgets react", function () {
+    feReset();
+    var P = $("#panel-frontend");
+    ok($$('[data-widget="hydration-timeline"] .ht-row', P).length >= 3, "timeline rows");
+    ok(/Islands/.test($('#panel-frontend [data-ht="result"]').textContent), "islands usable first");
+    $('#panel-frontend [data-focus-key="ht:render-ssg-isr"]').click();
+    ok($('#panel-frontend [data-ht="render-ssg-isr"]'), "compare toggle adds a row");
+    eq($$('#panel-frontend [data-cwv][data-grade="good"]').length, 3, "baseline all good");
+    $('#panel-frontend [data-crp="heavy-hydration"]').click();
+    eq($('#panel-frontend [data-cwv="inp"]').getAttribute("data-grade"), "needs-improvement", "heavy hydration hurts INP");
+    ok($('#panel-frontend [data-stage="hydration"]').classList.contains("stalled"), "pipeline stalls at hydration");
+    $('#panel-frontend [data-crp="render-blocking-js"]').click();
+    $('#panel-frontend [data-crp="unoptimized-images"]').click();
+    eq($('#panel-frontend [data-cwv="lcp"]').getAttribute("data-grade"), "poor", "all three: LCP poor");
+    eq($('#panel-frontend [data-cwv="cls"]').getAttribute("data-grade"), "needs-improvement", "images shift layout");
+    eq($$('#panel-frontend .storage-matrix tbody tr').length, 5, "storage matrix has 5 options");
+    $('#panel-frontend [data-storage="storage-cookies"] th button').click();
+    eq(App.state.stack.picks.storage, "storage-cookies", "matrix click picks storage");
+    ok($('#panel-frontend [data-rule="storage-cookies-size"]'), "cookie size note");
+  });
+
+  T("frontend", "Jump to Infrastructure switches tab to the middle layer; modal uses the browser-standard section", function () {
+    feReset();
+    App.Modal.open("hydration", { opener: document.body });
+    ok(/Ecosystem \/ browser standard/.test($('#modal [data-section="7"]').textContent), "section 7 title");
+    App.Modal.close();
+    ok($("#cloud-toggle").hidden, "cloud toggle hidden on Frontend");
+    $('#panel-frontend [data-focus-key="jump:fe-bridge"]').click();
+    eq(App.state.tab, "infra", "switched to infra");
+    eq(document.activeElement && document.activeElement.id, "band-title-middle", "focus on the middle layer heading");
+  });
+
+  T("frontend", "every once-per-visitor trip plays (robots.txt AND sitemap for the SEO bot)", function () {
+    feReset(); persona("persona-seo-bot");
+    var v = fe(), lit = {};
+    v.flow.tokenDone = {}; v.flow.dnsAt = {};
+    var orig = v.cfg.onFlowEvent;
+    v.cfg.onFlowEvent = function () {};
+    var origHit = v.flow.hit;
+    v.flow.hit = function (id, run) { lit[id] = true; return origHit.call(this, id, run); };
+    // let the ResizeObserver re-layout (persona note changed height) settle before playing
+    return wait(400).then(function () { v.pause(); window.Flow.timeScale = 30; return v.flow.play(); }).then(function () {
+      window.Flow.timeScale = 1; v.cfg.onFlowEvent = orig; v.flow.hit = origHit;
+      ok(lit["robots-txt"] && lit["sitemap-xml"], "both discovery files fetched: " + Object.keys(lit).join(","));
+      ok(lit["json-ld"] && lit["opengraph"], "metadata read");
+    }, function (e) { window.Flow.timeScale = 1; v.cfg.onFlowEvent = orig; v.flow.hit = origHit; throw e; });
+  });
+
+  T("frontend", "screen-reader route covers build, side trips and the parallel rendering pipeline", function () {
+    feReset();
+    var sr = $("#sr-route-frontend");
+    ok(/Bundler/.test($('[data-sr="step-build"]', sr).textContent), "build steps listed");
+    ok(/www\.example\.com/.test($('[data-sr="dns"]', sr).textContent) && !/Route 53/.test($('[data-sr="dns"]', sr).textContent), "DNS sentence uses the frontend host and resolver");
+    ok(/WAF/.test($('[data-sr="forward"]', sr).textContent), "edge route is the request list");
+    ok(/In parallel: .*DOM tree.*CSSOM/.test($('[data-sr="step-render"]', sr).textContent), "render pipeline says DOM and CSSOM run in parallel");
+    persona("persona-seo-bot");
+    ok(/robots\.txt/.test($("#sr-route-frontend").textContent) && /sitemap/i.test($("#sr-route-frontend").textContent), "SEO side trips listed");
+  });
+
+  T("frontend", "storage matrix keeps focus on the picked name", function () {
+    feReset();
+    var b = $('#panel-frontend [data-storage="storage-local"] th button'); b.focus(); b.click();
+    eq(document.activeElement && document.activeElement.getAttribute("data-focus-key"), "sm:storage-local", "focus stays on the button");
+    eq(document.activeElement.getAttribute("aria-pressed"), "true", "pressed state");
+  });
+
+  T("frontend", "motion off: visible step list, static labels do not overlap", function () {
+    feReset(); persona("persona-ddos-bot");
+    if (App.state.motion) $("#motion-toggle").click();
+    return wait(200).then(function () {
+      var det = $("#panel-frontend details.route-list");
+      ok(det && det.open && /429/.test(det.textContent), "visible route list with the turnaround");
+      var ls = $$("#panel-frontend .flow-label").map(function (l) { return l.getBoundingClientRect(); });
+      ok(ls.length >= 2, "static labels drawn");
+      var bad = 0;
+      for (var i = 0; i < ls.length; i++) for (var j = i + 1; j < ls.length; j++) {
+        var a = ls[i], c = ls[j];
+        if (a.left < c.right && a.right > c.left && a.top < c.bottom && a.bottom > c.top) bad++;
+      }
+      eq(bad, 0, "no overlapping static labels");
+      $("#motion-toggle").click(); fe().pause();
+    });
+  });
+
+  window.__runSuite = function (groups) {
+    var list = tests.filter(function (t) { return !groups || !groups.length || groups.indexOf(t.group) !== -1; });
+    var out = { passed: [], failed: [] };
+    var p = Promise.resolve();
+    list.forEach(function (t) {
+      p = p.then(function () { return raf(); }).then(function () { return t.fn(); }).then(function () { out.passed.push(t.name); }, function (e) { out.failed.push({ name: t.name, error: String(e && e.message || e) }); });
+    });
+    return p.then(function () { try { reset(); } catch (e) { /* ignore */ } return out; });
+  };
+  window.__suiteGroups = function () { var g = {}; tests.forEach(function (t) { g[t.group] = (g[t.group] || 0) + 1; }); return g; };
+})();

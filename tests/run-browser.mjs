@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+// Browser behaviour suites for Stack Explorer, driven by agent-browser.
+// Usage: node tests/run-browser.mjs [--session NAME] [--groups route,dns,...] [--capture]
+//   --capture  also saves full-page screenshots of each tab to ~/.claude/captures/ and logs them in manifest.jsonl
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : d; };
+const SESSION = arg("--session", process.env.AGENT_BROWSER_SESSION || "stack-explorer-tests");
+const GROUPS = (arg("--groups", "") || "").split(",").filter(Boolean);
+const CAPTURE = process.argv.includes("--capture");
+const URL = "file://" + path.join(ROOT, "index.html");
+
+function ab(args, input) {
+  return execFileSync("agent-browser", ["--session", SESSION, ...args], { input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 600000 }).trim();
+}
+function evalJs(code) {
+  const out = ab(["eval", "--stdin"], code);
+  try { return JSON.parse(out); } catch { return out; }
+}
+const results = { pass: [], fail: [] };
+const check = (name, cond, detail) => { (cond ? results.pass : results.fail).push(cond ? name : `${name}${detail ? " — " + detail : ""}`); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function load(hash = "", width = 1440, height = 900) {
+  ab(["set", "viewport", String(width), String(height)]);
+  ab(["open", URL + hash]);
+  ab(["reload"]);
+  for (let i = 0; i < 40; i++) { if (evalJs("!!window.__stackExplorerReady") === true) break; await sleep(100); }
+}
+
+async function main() {
+  // 1. clean load, no console errors
+  await load();
+  ab(["errors", "--clear"]); ab(["console", "--clear"]);
+  await load();
+  await sleep(600);
+  const errs = ab(["errors"]);
+  check("loads from disk with no page errors", !errs, errs);
+  const cons = ab(["console"]);
+  check("no console errors or warnings on load", !/error|warn/i.test(cons), cons.slice(0, 400));
+  check("no network requests leave file://", evalJs("performance.getEntriesByType('resource').every(e => e.name.startsWith('file:'))") === true);
+
+  // 2. in-page suites
+  // load the suite with a script tag (large stdin evals are unreliable), then poll for the result
+  evalJs("(function(){var s=document.createElement('script');s.src='tests/browser-suite.js?'+Date.now();document.head.appendChild(s);return true})()");
+  for (let i = 0; i < 50 && evalJs("typeof window.__runSuite") !== "function"; i++) await sleep(100);
+  const groups = evalJs("window.__suiteGroups()");
+  evalJs(`window.__suiteResult = null; window.__runSuite(${JSON.stringify(GROUPS)}).then(r => { window.__suiteResult = r; }, e => { window.__suiteResult = { passed: [], failed: [{ name: "suite crashed", error: String(e) }] }; }); true`);
+  let res = null;
+  for (let i = 0; i < 600 && !res; i++) { await sleep(500); const r = evalJs("window.__suiteResult ? JSON.stringify(window.__suiteResult) : ''"); if (r) res = typeof r === "string" ? JSON.parse(r) : r; }
+  if (!res || !res.passed) { check("suite ran", false, JSON.stringify(res).slice(0, 500)); }
+  else {
+    res.passed.forEach((n) => check(n, true));
+    res.failed.forEach((f) => check(f.name, false, f.error));
+  }
+
+  // 3. real keyboard: Enter opens, Tab stays trapped, Escape closes and restores focus
+  if (!GROUPS.length || GROUPS.includes("keyboard")) {
+    await load();
+    evalJs("App.views.infra.pause(); document.querySelector('[data-node=\"alb\"].chip').focus(); true");
+    ab(["press", "Enter"]);
+    check("keyboard: Enter on a chip opens the modal", evalJs("document.getElementById('modal').open") === true);
+    for (let i = 0; i < 25; i++) ab(["press", "Tab"]);
+    check("keyboard: Tab stays inside the modal", evalJs("document.getElementById('modal').contains(document.activeElement)") === true);
+    ab(["press", "Escape"]);
+    check("keyboard: Escape closes the modal", evalJs("document.getElementById('modal').open") === false);
+    check("keyboard: focus returns to the chip", evalJs("document.activeElement && document.activeElement.getAttribute('data-node')") === "alb");
+    evalJs("document.querySelector('[data-focus-key=\"dot:compute:ecs-fargate\"]').focus(); true");
+    ab(["press", "ArrowRight"]);
+    check("keyboard: ArrowRight on a picker dot selects the next option and keeps focus on it",
+      evalJs("App.state.stack.picks.compute + '|' + document.activeElement.getAttribute('data-focus-key')") === "eks|dot:compute:eks");
+    evalJs("document.getElementById('tab-infra').focus(); true");
+    ab(["press", "ArrowRight"]);
+    check("keyboard: arrow keys move between tabs and update the hash", evalJs("location.hash") === "#system-design");
+  }
+
+  // 4. no horizontal overflow
+  if (!GROUPS.length || GROUPS.includes("overflow")) {
+    for (const w of [390, 768, 1024]) {
+      for (const hash of ["", "#system-design", "#frontend"]) {
+        await load(hash, w, 900);
+        await sleep(300);
+        // body has overflow-x:hidden, so also measure body and the lane SVGs, which would otherwise hide overflow
+        const r = evalJs("JSON.stringify({sw: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), svg: Math.max.apply(null, Array.prototype.map.call(document.querySelectorAll('.tab-panel:not([hidden]) .stage > svg'), function (s) { return s.getBoundingClientRect().right; }).concat([0])), iw: innerWidth})");
+        const o = typeof r === "string" ? JSON.parse(r) : r;
+        check(`no horizontal overflow at ${w}px on ${hash || "#infra"}`, o.sw <= o.iw && o.svg <= o.iw + 1, `scrollWidth ${o.sw}, lane SVG right ${Math.round(o.svg)}, viewport ${o.iw}`);
+      }
+    }
+  }
+
+  // 5. no errors accumulated during the run
+  const errs2 = ab(["errors"]);
+  check("no page errors during the whole run", !errs2, errs2.slice(0, 400));
+
+  // 6. captures
+  if (CAPTURE) {
+    const dir = path.join(os.homedir(), ".claude", "captures");
+    fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    for (const [hash, name] of [["", "infrastructure"], ["#system-design", "system-design"], ["#frontend", "frontend"]]) {
+      await load(hash, 1440, 900);
+      await sleep(1500);
+      evalJs("Object.values(App.views).forEach(v => v && v.pause && v.pause()); true");
+      const file = path.join(dir, `stack-explorer-${name}-${stamp}.png`);
+      ab(["screenshot", "--full", file]);
+      fs.appendFileSync(path.join(dir, "manifest.jsonl"), JSON.stringify({ file, tab: name, project: "stack-explorer", url: URL + hash, viewport: "1440x900", fullPage: true, tool: "agent-browser", at: new Date().toISOString() }) + "\n");
+      check(`captured ${name}`, fs.existsSync(file), file);
+      console.log("capture:", file);
+    }
+  }
+
+  console.log(`Browser suites (session ${SESSION}) — groups: ${JSON.stringify(groups)}`);
+  results.pass.forEach((n) => console.log("PASS  " + n));
+  results.fail.forEach((n) => console.log("FAIL  " + n));
+  console.log(`\n${results.pass.length} passed, ${results.fail.length} failed`);
+  process.exit(results.fail.length ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(2); });

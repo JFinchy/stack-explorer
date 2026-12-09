@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stack Explorer</title>
+  <meta name="description" content="See how a request travels through a modern AWS architecture and a browser, layer by layer.">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◈</span>
+      <span class="brand-name">Stack Explorer</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Views" id="tabs"></nav>
+    <div class="global-controls">
+      <div class="seg cloud-toggle" role="group" aria-label="Cloud provider names" id="cloud-toggle">
+        <button type="button" data-cloud="aws" aria-pressed="true">AWS</button>
+        <button type="button" data-cloud="gcp" aria-pressed="false">Google Cloud</button>
+      </div>
+      <button type="button" class="btn ghost" id="motion-toggle" role="switch" aria-checked="true">Motion: on</button>
+      <button type="button" class="btn ghost" id="index-open" data-focus-key="index-open">🔎 Concept index</button>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section id="panel-infra" class="tab-panel" role="tabpanel" aria-labelledby="tab-infra"></section>
+    <section id="panel-system-design" class="tab-panel" role="tabpanel" aria-labelledby="tab-system-design" hidden></section>
+    <section id="panel-frontend" class="tab-panel" role="tabpanel" aria-labelledby="tab-frontend" hidden></section>
+  </main>
+
+  <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog id="modal" class="modal" aria-labelledby="modal-title"></dialog>
+  <dialog id="spec-dialog" class="modal small" aria-labelledby="spec-title"></dialog>
+  <dialog id="index-dialog" class="modal" aria-labelledby="index-title"></dialog>
+
+  <noscript><p class="noscript">Stack Explorer needs JavaScript to draw the diagrams.</p></noscript>
+
+  <!-- catalog (data only) -->
+  <script src="js/catalog/core.js"></script>
+  <script src="js/catalog/structure-infra.js"></script>
+  <script src="js/catalog/structure-frontend.js"></script>
+  <script src="js/catalog/examples.js"></script>
+  <script src="js/catalog/content/infra-edge-auth.js"></script>
+  <script src="js/catalog/content/infra-network-lb-middle.js"></script>
+  <script src="js/catalog/content/infra-compute-async-realtime.js"></script>
+  <script src="js/catalog/content/infra-cache-data-rail.js"></script>
+  <script src="js/catalog/content/sd-building-blocks.js"></script>
+  <script src="js/catalog/content/sd-questions.js"></script>
+  <script src="js/catalog/content/fe-build-edge-personas.js"></script>
+  <script src="js/catalog/content/fe-render-engine.js"></script>
+  <script src="js/catalog/content/fe-runtime-bridge-rail.js"></script>
+  <!-- engine -->
+  <script src="js/engine/core.js"></script>
+  <script src="js/engine/svg.js"></script>
+  <script src="js/engine/flow.js"></script>
+  <!-- app -->
+  <script src="js/app/ui.js"></script>
+  <script src="js/app/modal.js"></script>
+  <script src="js/app/diagram.js"></script>
+  <script src="js/app/summary.js"></script>
+  <script src="js/app/widgets-infra.js"></script>
+  <script src="js/app/widgets-sd.js"></script>
+  <script src="js/app/widgets-fe.js"></script>
+  <script src="js/app/frontend.js"></script>
+  <script src="js/app/sd.js"></script>
+  <script src="js/app/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# Manual testing priorities
+
+## Critical
+
+- [ ] Infrastructure request flow animation - see `infra-request-flow.md`
+
+## Important
+
+- [ ] Infrastructure pickers, switches and rules - see `infra-pickers-toggles.md`
+- [ ] Seven-section explainer modal - see `modal-explainer.md`
+- [ ] System design questions and widgets - see `system-design-tab.md`
+- [ ] GCP toggle, Motion off, Concept index, Export spec - see `cloud-motion-index-spec.md`
+- [ ] Frontend tab: visitor personas and the rendering pipeline - see `frontend-personas.md`
+- [ ] Frontend tab widgets - see `frontend-widgets.md`
+
+## Minor
+
+- [ ] Responsive layout at phone and tablet widths - see `responsive-layout.md`
+
+## Backlog (passed)
