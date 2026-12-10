@@ -12,6 +12,7 @@ AWS's global network in front of your app: it absorbs attacks, filters bad reque
 - WAF is off: SQL injection, cross-site scripting and request floods now reach your app. Shield Standard still absorbs network-level DDoS, but nothing inspects HTTP requests.
 - CloudFront is off: no edge cache, so every request travels to your load balancer, and DNS now answers with the load balancer's address. Users far from your Region feel the extra latency.
 - With CloudFront off, the WAF web ACL attaches to your Application Load Balancer or API Gateway REST API instead, so filtering happens in your Region rather than at the edge. A Network Load Balancer and API Gateway HTTP APIs cannot have a web ACL, so with those nothing inspects HTTP requests.
+- CloudFront → load balancer is plain HTTP: cookies and tokens cross the internet unencrypted, and an open port 80 lets attackers skip CloudFront and its WAF. Set the origin protocol policy to HTTPS only, or use a CloudFront VPC origin so the load balancer has no public address.
 
 ### AWS Shield (Shield)
 

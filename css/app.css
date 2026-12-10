@@ -552,3 +552,27 @@ html { scroll-padding-top: calc(var(--sticky-h, 170px) + 12px); }
 .pa-grid dd { margin: 0; }
 .pa-bad { color: var(--err); } .pa-ok { color: var(--warn); } .pa-good { color: var(--ok); }
 @media (max-width: 520px) { .pa-grid { grid-template-columns: 1fr; } .pa-grid dd { margin-bottom: 6px; } }
+/* Connection and protocols widgets */
+.tt-rows { display: grid; gap: 12px; margin: 10px 0; }
+.tt-row { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.tt-row.current { border-color: var(--accent); }
+.tt-bar { display: flex; gap: 2px; height: 22px; margin: 4px 0; }
+.tt-seg { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; border-radius: 3px; font: 600 11px var(--mono); color: #0b1020; white-space: nowrap; }
+.tt-dns, .tt-k.tt-dns { background: #cbd5e1; } .tt-tcp, .tt-k.tt-tcp { background: #94a3b8; }
+.tt-tls, .tt-k.tt-tls { background: var(--k-token); } .tt-quic, .tt-k.tt-quic { background: var(--k-connection); }
+.tt-http, .tt-k.tt-http { background: var(--k-request); }
+.tt-k { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.tt-total { font-size: 13px; margin: 4px 0 0; }
+.tls-seq { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; counter-reset: tls; }
+.tls-step { counter-increment: tls; display: grid; gap: 2px; padding: 8px 10px 8px 40px; border: 1px solid var(--line); border-radius: 8px; position: relative; max-width: 88%; }
+.tls-step::before { content: counter(tls); position: absolute; left: 10px; top: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--panel2); display: grid; place-items: center; font: 600 12px var(--mono); }
+.tls-step.tls-client { justify-self: start; border-left: 3px solid var(--k-request); }
+.tls-step.tls-server { justify-self: end; border-right: 3px solid var(--k-response); }
+.tls-step.tls-local { justify-self: center; border-style: dashed; }
+.tls-step.tls-failed { border-color: var(--err); background: var(--err-bg); }
+.tls-dir { font: 600 11px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tls-detail { font-size: 13px; color: var(--muted); }
+.readout.tls-error { border-color: var(--err); background: var(--err-bg); }
+#tls-break { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line2); background: var(--bg2); color: var(--text); max-width: 100%; }
+@media (max-width: 520px) { .tls-step { max-width: 100%; } }
+.btn:disabled, .btn[aria-disabled="true"]:not([aria-pressed]) { opacity: .45; cursor: not-allowed; }

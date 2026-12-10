@@ -6,6 +6,7 @@
 
 ## Important
 
+- [ ] Connection and protocols (HTTP versions, TLS, where TLS ends) - see `protocols-tls.md`
 - [ ] Infrastructure pickers, switches and rules - see `infra-pickers-toggles.md`
 - [ ] Seven-section explainer modal - see `modal-explainer.md`
 - [ ] System design questions and widgets - see `system-design-tab.md`

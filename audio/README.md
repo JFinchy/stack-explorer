@@ -19,7 +19,7 @@ The packs are built from the catalog, so they match the page:
 node tools/audio-sources.mjs
 ```
 
-Run it again after changing catalog content. There are 45 packs: 4 tab overviews, 12 Infrastructure bands (Clients covers real-time too), 13 System design (building blocks plus 12 questions), 8 Frontend bands and 8 Delivery bands.
+Run it again after changing catalog content. There are 46 packs: 4 tab overviews, 12 Infrastructure bands (Clients covers real-time too), 13 System design (building blocks plus 12 questions), 9 Frontend bands and 8 Delivery bands.
 
 ## Git
 

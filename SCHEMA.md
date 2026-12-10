@@ -237,6 +237,7 @@ The layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.j
 | `network-firewall` | `layers: { firewalls: [{ node, sees, stateful, matches }], threats: [{ id, label, verdicts: { [firewallNode]: ["stop"\|"partial"\|"no", why] } }] }` – every threat has at least one `stop`; drives the "Which firewall stops what?" widget |
 | `bastion-ssm` | `access: { criteria: [[key, label]], options: [{ id, label, path, verdict: "bad"\|"ok"\|"good", [key]: text }] }` – drives the production-access widget |
 | `msk` | `kafka: { partitions, keys: [..] }` – keys hashed onto partitions in the Kafka widget (at least as many keys as partitions) |
+| `tls-handshake` | `handshake: { steps: [{ from: "client"\|"server", local?, msg, detail }], failures: [{ id, label, failAt, error, detail, fix }] }` – `failAt` is the index of the step that fails (≥ 1); `error` is what the browser or client shows. Drives the TLS step-through widget |
 | `core-web-vitals` | `crp: { baseline: { lcp, inp, cls }, thresholds: { lcp: [good, poor], inp: [good, poor], cls: [good, poor] }, factors: [{ id, label, stage, delta: { lcp, inp, cls }, explain }] }` – factor ids `render-blocking-js`, `unoptimized-images`, `heavy-hydration`; `stage` is the engine node id where the pipeline stalls |
 
 ---

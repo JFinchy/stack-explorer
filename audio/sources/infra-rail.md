@@ -92,3 +92,19 @@ A managed way to call large AI models, such as Anthropic Claude, Amazon Nova and
 - Model ids and availability differ by Region and change over time; do not hard-code one without a plan to update it.
 
 **On Google Cloud:** Vertex AI (Model Garden and Gemini API). Vertex AI hosts Gemini and partner models behind Google Cloud APIs; Bedrock is the AWS counterpart with a different model catalog.
+
+### AWS Certificate Manager (ACM)
+
+Issues and renews public TLS certificates for free and attaches them to CloudFront, load balancers and API Gateway, so you never handle a private key or a renewal date by hand.
+
+**Why it exists:** Expired or mishandled certificates cause outages and leaks. ACM proves domain ownership through a DNS record, renews before expiry as long as that record stays, and deploys the certificate to the services that use it. AWS Private CA covers internal certificates.
+
+**Analogy:** A passport office that renews your passport automatically and posts it straight to every border you cross.
+
+**Gotchas:**
+- Certificates for CloudFront must be in us-east-1. A certificate in your app's Region works for its ALB but does not appear in CloudFront's list.
+- Renewal depends on the DNS validation record. Delete the CNAME and renewal silently fails; the certificate then expires and visitors see NET::ERR_CERT_DATE_INVALID.
+- Watch the DaysToExpiry metric in CloudWatch, especially for certificates you imported yourself, which ACM never renews.
+- Public ACM certificates for CloudFront, ALB and API Gateway cost nothing; AWS Private CA for internal certificates is billed monthly per CA.
+
+**On Google Cloud:** Certificate Manager (Google-managed certificates). Google-managed certificates renew automatically for load balancers; Certificate Authority Service covers private CAs.

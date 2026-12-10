@@ -15,6 +15,13 @@
     { id: "fe-personas", tab: "frontend", title: "Who is visiting",
       blurb: "The same page is visited by people, search crawlers, attack bots and AI agents, and each takes a different path through it.",
       rows: [{ nodes: ["persona-human", "persona-seo-bot", "persona-ddos-bot", "persona-ai-agent"] }] },
+    { id: "fe-connection", tab: "frontend", title: "Connection and protocols",
+      blurb: "Before any page data moves: the browser opens a connection to the edge, encrypts it with TLS, and agrees which version of HTTP to speak over it.",
+      pickers: ["http-version"], widgets: ["ttfb-handshakes", "tls-steps"],
+      rows: [
+        { left: ["http-basics"], right: ["tls-handshake", "tls-certificates"] },
+        { left: ["tcp-udp"], right: ["slot:http-version"] }
+      ] },
     { id: "fe-edge", tab: "frontend", title: "Edge, delivery and security",
       blurb: "Servers close to the visitor: they find the site, block bad traffic, serve cached files and add security rules before anything reaches your app.",
       rows: [
@@ -72,7 +79,9 @@
     storage: { id: "storage", tab: "frontend", layer: "fe-runtime", label: "Browser storage",
       options: ["storage-cookies", "storage-local", "storage-session", "storage-indexeddb", "storage-cache-api"], default: "storage-indexeddb", display: "cards" },
     "fe-api": { id: "fe-api", tab: "frontend", layer: "fe-bridge", label: "API style",
-      options: ["fe-bff", "fe-graphql"], default: "fe-bff", display: "cards" }
+      options: ["fe-bff", "fe-graphql"], default: "fe-bff", display: "cards" },
+    "http-version": { id: "http-version", tab: "frontend", layer: "fe-connection", label: "HTTP version",
+      options: ["http-1-1", "http-2", "http-3"], default: "http-2", display: "cards" }
   });
 
   C.addWidgets({
@@ -80,6 +89,10 @@
       intro: "When does the visitor see something, and when can they use it? Same page, same network, different rendering strategy (illustrative numbers)." },
     "crp-simulator": { id: "crp-simulator", tab: "frontend", layer: "fe-engine", title: "Critical rendering path and Core Web Vitals",
       intro: "Turn on common mistakes and watch where the pipeline stalls and how LCP, INP and CLS move (illustrative numbers).", nodes: ["core-web-vitals"] },
+    "ttfb-handshakes": { id: "ttfb-handshakes", tab: "frontend", layer: "fe-connection", title: "Round trips before the first byte", nodes: ["tcp-udp"],
+      intro: "Every round trip to the server costs the network latency. Compare how many each protocol needs before the page starts to arrive (illustrative: server time not included)." },
+    "tls-steps": { id: "tls-steps", tab: "frontend", layer: "fe-connection", title: "TLS handshake, step by step", nodes: ["tls-handshake"],
+      intro: "Step through what the browser and server send before HTTPS can carry a request, then break it to see the error each mistake causes." },
     "storage-matrix": { id: "storage-matrix", tab: "frontend", layer: "fe-runtime", title: "Storage and caching matrix",
       intro: "Where can the browser keep data, how much, for how long, and does it travel with every request?" }
   });
@@ -114,6 +127,12 @@
   var DNS = { id: "dns", kind: "dns", type: "loop", trigger: "dns", host: "www.example.com", stops: [{ stop: "slot:persona" }, { stop: "fe-dns" }],
     label: "DNS: www.example.com → {entry} ({host})" };
   var ENTRY = [{ node: "fe-cdn", host: "d2example.cdn.example.net" }];
+  var CONNECT = { id: "connect", kind: "connection", type: "loop", trigger: "once", stops: [{ stop: "slot:persona" }, { stop: "tls-handshake" }],
+    label: "TCP + TLS 1.3 handshake: 2 round trips, then HTTP/2 on one connection",
+    variants: [
+      { when: { "http-version": ["http-1-1"] }, label: "TCP + TLS handshake on each of up to 6 connections, then HTTP/1.1" },
+      { when: { "http-version": ["http-3"] }, label: "QUIC: transport + TLS 1.3 in 1 round trip (0 on a return visit), then HTTP/3" }
+    ] };
   var HYDRATE = { stop: "hydration", label: "attaches event handlers to the server HTML", unless: { render: ["render-csr"] },
     skipNote: "With client-side rendering there is no server HTML to hydrate: React builds the page in the browser instead.",
     variants: [
@@ -144,6 +163,7 @@
             { stop: "tree-shaking", label: "drops unused exports" }, { stop: "route-splitting", label: "one chunk per route" },
             { stop: "compression", label: "Brotli and gzip copies, uploaded to the CDN with long cache lifetimes" }] },
         DNS,
+        CONNECT,
         { id: "token", kind: "token", type: "loop", trigger: "once", stops: [{ stop: "slot:persona" }, { stop: "auth-cookies" }],
           label: "sign in → Set-Cookie: session (HttpOnly; Secure; SameSite=Lax)" },
         { id: "request", kind: "request", type: "request", stops: edgeStops() },
@@ -179,6 +199,7 @@
       scenarios: [{ id: "miss", label: "Crawl one page" }],
       segments: [
         DNS,
+        CONNECT,
         { id: "robots", kind: "request", type: "loop", trigger: "once", stops: [{ stop: "slot:persona" }, { stop: "robots-txt" }],
           label: "GET /robots.txt → Allow: /, Sitemap: …" },
         { id: "sitemap", kind: "request", type: "loop", trigger: "once", stops: [{ stop: "slot:persona" }, { stop: "sitemap-xml" }],
@@ -212,6 +233,7 @@
       ],
       segments: [
         DNS,
+        CONNECT,
         { id: "request", kind: "request", type: "request", repeat: 3, repeatLabel: "request #{n} from the same IP range",
           stops: edgeStops({ waf: "request counted against the rate limit" }) }
       ]
@@ -221,6 +243,7 @@
       scenarios: [{ id: "miss", label: "Agent completes a task" }],
       segments: [
         DNS,
+        CONNECT,
         { id: "llms", kind: "request", type: "loop", trigger: "once", stops: [{ stop: "slot:persona" }, { stop: "llms-txt" }],
           label: "GET /llms.txt → site summary and links to Markdown docs" },
         { id: "request", kind: "request", type: "request",
@@ -261,6 +284,12 @@
       text: "Floods are stopped at the edge: rate limits and bot rules return 429 or 403, and cached pages are served without touching your servers. Uncacheable routes (search, login, APIs) need the tightest limits." },
     { id: "graphql-caching", tab: "frontend", level: "info", when: { "fe-api": ["fe-graphql"] }, layers: ["fe-bridge"],
       text: "GraphQL usually uses POST, which CDNs do not cache. Persisted queries turn each query into a short id sent with GET, so responses can be cached and arbitrary queries rejected." },
+    { id: "http1-connections", tab: "frontend", level: "warn", when: { "http-version": ["http-1-1"] }, layers: ["fe-connection"],
+      text: "HTTP/1.1 sends one request at a time per connection, so browsers open about six per host and queue the rest, each new connection paying its own handshake. Turn on HTTP/2 at the CDN; it costs nothing and every browser supports it." },
+    { id: "http2-sharding", tab: "frontend", level: "info", when: { "http-version": ["http-2"] }, layers: ["fe-connection"],
+      text: "HTTP/2 carries every request on one connection, so HTTP/1.1 tricks now hurt: extra hostnames (domain sharding) add DNS lookups and handshakes. Lost packets still stall the whole connection on TCP; that is what HTTP/3 fixes." },
+    { id: "http3-fallback", tab: "frontend", level: "info", when: { "http-version": ["http-3"] }, layers: ["fe-connection"],
+      text: "Browsers learn about HTTP/3 from an Alt-Svc header or an HTTPS DNS record, and fall back to HTTP/2 when UDP port 443 is blocked. Keep HTTP/2 enabled alongside it." },
     { id: "storage-cookies-size", tab: "frontend", level: "info", when: { storage: ["storage-cookies"] }, layers: ["fe-runtime"],
       text: "Cookies travel with every request to their domain, including image and script requests. Keep them small (about 4 KB each) and use them for session ids, not app data." }
   ]);

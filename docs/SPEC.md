@@ -62,7 +62,7 @@ Lay the page out vertically, top to bottom, following the path of a request. AWS
    - Internet Gateway on the path, NAT Gateway to the side for outbound-only traffic.
    - IP addressing picker (IPv4 only, dual-stack IPv4 + IPv6). Dual-stack adds the egress-only internet gateway beside the NAT Gateway and a warning that every firewall rule needs an IPv6 twin. An "IPv4 vs IPv6 addresses" widget shows the network and host bits and the exact address count for a prefix in each family (IPv6 examples use 2001:db8::/32).
    - NACLs and security groups drawn as full-width striped wall bars, each listing its ingress and egress rules.
-6. Load balancing and API entry: picker of ALB, NLB and API Gateway. Show the EKS ingress controller only when compute is EKS and the load balancer is ALB; it configures the ALB and is not in the data path.
+6. Load balancing and API entry: picker of ALB, NLB and API Gateway. Show the EKS ingress controller only when compute is EKS and the load balancer is ALB; it configures the ALB and is not in the data path. A second picker, "Where TLS ends": at the edge only (CloudFront → origin over plain HTTP, with a warning), at the load balancer (default: re-encrypted to the origin, plain HTTP inside the VPC), or all the way to the app (re-encrypt to tasks, service mesh mTLS, NLB passthrough). The CloudFront stop's label follows it.
 7. Middle layer: picker of GraphQL gateway, BFF and direct-to-service. DataLoader widget with an on/off switch: off shows N+1 fan-out, on shows the asks collapsing into one batched call. State that the DataLoader cache is per request, not shared across users.
 8. Compute: picker of ECS on Fargate, EKS and Lambda, plus architecture style (monolith vs microservices) and state (stateless vs stateful). A task/pod/concurrency slider with a throughput readout that shows its formula and assumptions. Circuit breakers and feature flags as pattern nodes.
 9. Async messaging: picker of SQS, SNS, EventBridge, Kinesis and Amazon MSK (Apache Kafka), with a dead-letter queue and a widget showing retries ending in the DLQ.
@@ -73,7 +73,7 @@ Lay the page out vertically, top to bottom, following the path of a request. AWS
     - High-availability picker (single-AZ, multi-AZ active-passive, multi-Region active-active) with a widget whose text matches the selected engine.
     - S3 to the side.
 12. Private access and firewalls (inside the VPC, below Data, every item off the request path): Site-to-Site VPN, Direct Connect, Transit Gateway / VPC peering, Client VPN, zero trust / SSE (Zscaler, Netskope, Cloudflare One, Palo Alto Prisma Access; AWS Verified Access), bastion host vs Session Manager, PrivateLink / VPC endpoints, Route 53 Resolver DNS Firewall, AWS Network Firewall, third-party NGFW behind Gateway Load Balancer, and Kubernetes NetworkPolicy (only with EKS). Widgets: "Which firewall stops what?" (attack → which firewall stops it, partly helps, or cannot see it) and "How does an engineer reach the production database?" (bastion, client VPN, Session Manager, zero trust compared on open ports, credentials, scope and audit).
-13. Cross-cutting rail: a sticky column for IAM, Secrets Manager, KMS, CloudWatch and Bedrock.
+13. Cross-cutting rail: a sticky column for IAM, Secrets Manager, KMS, AWS Certificate Manager, CloudWatch and Bedrock.
 14. Cloud toggle: AWS ↔ Google Cloud swaps every component name to its GCP equivalent with a one-line note on the meaningful difference. Names and notes only.
 
 ## Flow
@@ -140,22 +140,25 @@ Top switcher — Client Personas (drives the animation route):
 
 Bands, in order:
 1. Build & Bundle (Pre-Flight — visually distinct deploy-time band): Bundler/Compiler, Tree Shaking, Route-Based Bundle Splitting, Compression (Brotli/Gzip), Static vs. Dynamic Imports.
-2. Edge, Delivery & Security: DNS, CDN, WAF & Rate Limiter, Edge Middleware, A/B Testing & Feature Flags, Auth Cookies (`HttpOnly`, `SameSite`, `Secure`), Security Headers (CSP, CORS, XSS/CSRF).
-3. Rendering & Loading Strategy:
+2. Connection and protocols (every item off the request path): HTTP requests and responses (methods, status families, headers), TCP and UDP, TLS / SSL (the handshake, versions, why "SSL" is the old name), certificates and certificate authorities, and an HTTP version picker (HTTP/1.1, HTTP/2, HTTP/3 over QUIC). A "connection" side trip after DNS (persona → TLS, first visit only) labels the handshake for the chosen version.
+3. Edge, Delivery & Security: DNS, CDN, WAF & Rate Limiter, Edge Middleware, A/B Testing & Feature Flags, Auth Cookies (`HttpOnly`, `SameSite`, `Secure`), Security Headers (CSP, CORS, XSS/CSRF).
+4. Rendering & Loading Strategy:
    - Rendering picker: CSR, SSR, SSG/ISR, Streaming SSR (React Suspense), Islands Architecture.
    - Loading picker: Static Import, Dynamic Import, Import on Visibility, Import on Interaction, Prefetching (`<link rel="preload/prefetch">`), PRPL, Third-Party Script Loading (`async`, `defer`, Web Worker).
-4. Browser Rendering Engine (parallel/converging visual core):
+5. Browser Rendering Engine (parallel/converging visual core):
    - Parallel lanes: HTML → DOM Tree and CSS (Selectors, Box Sizing) → CSSOM.
    - Convergence: Render Tree → Layout (Reflow) → Paint → Composite (GPU layers, View Transitions API).
    - Execution: JS Event Loop, React Fiber / Virtual DOM reconciliation, Hydration, Web Workers.
-5. Runtime, UI & State: State Management (Local, Global, Server Cache), Storage Options (Cookies, `localStorage`, `sessionStorage`, `IndexedDB`, Cache API / Service Workers), Virtualized Lists (Windowing), Design System primitives, Accessibility (ARIA, Focus Management, AOM).
-6. Data & Backend Bridge: BFF, GraphQL, SSE / WebSockets, and a "Jump to Infrastructure" link that switches to the Infrastructure tab's API/Compute layer.
-7. Cross-cutting rail: Core Web Vitals (LCP, INP, CLS), Observability & RUM Logging, Analytics, Accessibility (a11y), Agent Readiness.
+6. Runtime, UI & State: State Management (Local, Global, Server Cache), Storage Options (Cookies, `localStorage`, `sessionStorage`, `IndexedDB`, Cache API / Service Workers), Virtualized Lists (Windowing), Design System primitives, Accessibility (ARIA, Focus Management, AOM).
+7. Data & Backend Bridge: BFF, GraphQL, SSE / WebSockets, and a "Jump to Infrastructure" link that switches to the Infrastructure tab's API/Compute layer.
+8. Cross-cutting rail: Core Web Vitals (LCP, INP, CLS), Observability & RUM Logging, Analytics, Accessibility (a11y), Agent Readiness.
 
 Interactive widgets on this tab:
 - Critical Rendering Path & Web Vitals simulator: toggle render-blocking JS, unoptimized images, or heavy hydration and watch the pipeline stall and LCP/INP/CLS shift.
 - Rendering & Hydration timeline: compare CSR vs. Streaming SSR vs. Islands (TTFB, FCP, TTI).
 - Storage & Caching matrix: compare Cookies, `localStorage`, `IndexedDB`, and Cache API by capacity, persistence, and network overhead.
+- Round trips before the first byte: DNS, TCP, TLS 1.2 or 1.3, QUIC and the request drawn as bars for HTTP/1.1, HTTP/2 and HTTP/3, with first vs return visit (0-RTT), a round-trip-time slider and the extra round trips for 18 more files (`App.connectSteps`, illustrative).
+- TLS handshake step-through: ClientHello to the first encrypted response, with a "Break it" menu (expired certificate, wrong name, missing intermediate, untrusted issuer, TLS 1.0 only) that stops at the failing step and shows the browser error and the fix.
 
 ## Delivery tab scope
 

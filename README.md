@@ -24,7 +24,7 @@ No build step, no server, no dependencies, no network calls. The page uses class
 
 An animated request flow through a modern AWS architecture, laid out top to bottom in the order a request meets each piece.
 
-- **Pick your stack.** Every layer has a picker: identity provider, load balancer (ALB, NLB, API Gateway), middle layer (GraphQL, BFF, direct), compute (ECS on Fargate, EKS, Lambda), messaging, cache, database, connection pooling and high availability.
+- **Pick your stack.** Every layer has a picker: identity provider, load balancer (ALB, NLB, API Gateway), where TLS ends (edge, load balancer, end to end), middle layer (GraphQL, BFF, direct), compute (ECS on Fargate, EKS, Lambda), messaging, cache, database, connection pooling and high availability.
 - **Watch it move.** A DNS loop to Route 53 runs first. The request pulse then lights every stop on the way in, and the response returns on its own lane. It skips Shield and WAF, gets re-checked at stateless NACLs, and is allowed back through stateful security groups.
 - **See the status codes.** Each hop shows the HTTP codes it produces: 403/429 at WAF, 304 at CloudFront, 502/504 at the load balancer, and so on.
 - **Run scenarios.** Normal request, CloudFront cache hit, app cache hit, blocked by WAF, or an async failure that lands in the dead-letter queue.
@@ -47,9 +47,11 @@ Twenty-four building blocks (consistent hashing, sagas, CQRS, circuit breakers, 
 
 ### Frontend (`#frontend`)
 
-The end-to-end frontend lifecycle, from build and bundle through edge delivery, the browser rendering engine, runtime state and the backend bridge.
+The end-to-end frontend lifecycle, from build and bundle through the connection (HTTP versions, TCP and UDP, TLS and certificates), edge delivery, the browser rendering engine, runtime state and the backend bridge.
 
 - **Visitor personas** take different routes. A **human** gets the full trip. An **SEO bot** reads `robots.txt`, `sitemap.xml` and metadata. A **DDoS bot** is turned around at the WAF and rate limiter with a `429`. A **browser AI agent** reads `llms.txt`, the accessibility tree and WebMCP tool declarations.
+
+- **Protocols.** Pick HTTP/1.1, HTTP/2 or HTTP/3 (QUIC) and compare the round trips each needs before the first byte, then step through a TLS handshake and break it (expired certificate, wrong name, missing intermediate, TLS 1.0 only) to see the browser error each one causes.
 
 ![The DDoS persona is turned around at the WAF and rate limiter with 429 Too Many Requests](docs/screenshots/frontend-ddos-429.png)
 
@@ -91,7 +93,7 @@ The layout reflows down to 390 px with no horizontal scrolling.
 
 ## Highlights
 
-- **Data-driven catalog.** 221 nodes, 12 questions with architecture diagrams, 24 pickers, 48 cross-layer rules and 6 flows across four tabs, all in `window.CATALOG`. The UI holds no content of its own.
+- **Data-driven catalog.** 232 nodes, 12 questions with architecture diagrams, 26 pickers, 56 cross-layer rules and 6 flows across four tabs, all in `window.CATALOG`. The UI holds no content of its own.
 - **Route planner.** One function turns the current picks and toggles into an ordered route. It skips nodes that are off, not on the path, or excluded by a condition (for example, Lambda bypasses the private-subnet NACL).
 - **Personas.** The same engine routes four very different visitors through the Frontend tab, each with its own turnaround behavior.
 - **Parallel lanes.** The flow animator handles forks and convergence as well as linear request/response lanes.

@@ -10,6 +10,8 @@ The front door to your services: it spreads traffic across healthy copies of you
 
 **Choice on the page: Load balancer / API entry.** Options: Application Load Balancer, Network Load Balancer, Amazon API Gateway.
 
+**Choice on the page: Where TLS ends.** Options: TLS ends at the edge, TLS ends at the load balancer, TLS all the way to the app.
+
 **Warnings the page shows for some combinations:**
 - A Network Load Balancer cannot target Lambda functions. Use an ALB or API Gateway in front of Lambda.
 - ALB → Lambda cannot upgrade to WebSockets: each Lambda invocation is one request and one response. Use an API Gateway WebSocket API, or run the socket server on ECS/EKS.
@@ -18,6 +20,11 @@ The front door to your services: it spreads traffic across healthy copies of you
 - WebSockets on API Gateway need a separate WebSocket API (routes like $connect and $disconnect), not the REST or HTTP API.
 - API Gateway limits how long one request can run: 29 s by default on REST APIs (raisable for Regional and private APIs), 30 s at most on HTTP APIs. Long polls must time out sooner. SSE needs a REST API with response streaming (up to 15 minutes, 5-minute idle timeout on Regional endpoints) or a service built for streaming.
 - On EKS, the AWS Load Balancer Controller watches Ingress resources and creates the ALB for you. It configures the ALB; traffic never passes through it.
+- CloudFront → load balancer is plain HTTP: cookies and tokens cross the internet unencrypted, and an open port 80 lets attackers skip CloudFront and its WAF. Set the origin protocol policy to HTTPS only, or use a CloudFront VPC origin so the load balancer has no public address.
+- With CloudFront off there is no edge to end TLS at: the load balancer (or API Gateway) terminates HTTPS itself, which is the "at the load balancer" setup.
+- Encrypted across the internet; inside the VPC the load balancer forwards plain HTTP to your tasks. Usually accepted, but PCI DSS, HIPAA or zero-trust rules may require re-encrypting to the app.
+- With an NLB TCP listener, TLS passes straight through and your app terminates it: truly end to end, but nothing in front can read HTTP to route or filter it. A TLS listener on the NLB terminates there instead.
+- Every task now serves TLS with its own certificate. Rotate them automatically (a service mesh, or AWS Private CA with cert-manager): an expired internal certificate fails health checks and turns into 502 or 503 errors.
 
 ### Application Load Balancer (ALB)
 
@@ -130,3 +137,91 @@ A program running in your Kubernetes cluster that watches your Ingress and Servi
 - Delete the Ingress, not the ALB in the console. The controller owns the load balancer and recreates or removes it to match the cluster.
 
 **On Google Cloud:** GKE Ingress / Gateway API controller. GKE has a built-in controller that creates Google Cloud load balancers from Ingress and Gateway resources; on EKS you install the AWS controller yourself.
+
+### TLS ends at the edge (Edge only)
+
+CloudFront decrypts the visitor's HTTPS and talks to your load balancer over plain HTTP. The browser shows a padlock, but the second half of the trip is readable by anyone on the path.
+
+**Why it exists:** It is the simplest setup: one certificate, on CloudFront, and no certificate on the load balancer. It shows up in tutorials and old stacks, and it is only acceptable when the origin is not reachable over the public internet.
+
+**Analogy:** A sealed envelope that the post office opens at the sorting office and carries the rest of the way as a postcard.
+
+**As a choice:** One certificate on CloudFront; plain HTTP from CloudFront to the load balancer.
+
+Pros:
+- Simplest: one certificate
+- No TLS work on the load balancer
+- Fine for a private VPC origin
+
+Cons:
+- Unencrypted across the internet
+- Origin bypass risk if port 80 is open
+- Fails most compliance reviews
+
+**Best for:** Prototypes, or CloudFront VPC origins where the load balancer has no public address.
+
+**Gotchas:**
+- Cookies, tokens and form data cross the internet unencrypted between CloudFront and your load balancer. Anyone who can see that traffic can read or change it.
+- If the load balancer's port 80 is open to the internet, attackers can skip CloudFront and its WAF entirely. Restrict it to CloudFront (prefix list or VPC origins).
+- Apps that build redirect URLs from the request scheme see http:// and send visitors into redirect loops (ERR_TOO_MANY_REDIRECTS). Trust CloudFront-Forwarded-Proto or X-Forwarded-Proto.
+
+**On Google Cloud:** External Application Load Balancer with an HTTP backend. Google's front end terminates TLS at the edge; traffic to backends on Google's network is encrypted automatically at the network layer, but the HTTP itself is not.
+
+### TLS ends at the load balancer (At the LB)
+
+Traffic is encrypted from the browser to CloudFront and again from CloudFront to the load balancer. The load balancer decrypts it and forwards plain HTTP to your tasks inside the private subnets.
+
+**Why it exists:** It encrypts everything that crosses the internet, while keeping certificates off your app servers: ACM issues and renews them for CloudFront and the ALB for free. The load balancer must decrypt anyway to route by path and attach a WAF.
+
+**Analogy:** A sealed envelope opened only at the reception desk of your own building, then carried by hand to the right office.
+
+**As a choice:** Encrypted across the internet; the load balancer decrypts and forwards HTTP inside the VPC.
+
+Pros:
+- Free, auto-renewing ACM certificates
+- No certificates on app servers
+- Load balancer can route by path and use WAF
+
+Cons:
+- Plain HTTP inside the VPC
+- May not satisfy strict compliance
+- Two certificates to keep matched (CloudFront and ALB)
+
+**Best for:** Most web apps and APIs on AWS: the common default.
+
+**Gotchas:**
+- CloudFront checks the origin's certificate: the ALB's certificate must match the origin domain name CloudFront uses, or requests fail with 502 Bad Gateway.
+- Traffic inside the VPC is plain HTTP. That is usually accepted, but PCI DSS, HIPAA or a zero-trust policy may require re-encrypting to the app.
+- Keep an HTTP listener on port 80 only to redirect to HTTPS (301), never to serve content.
+
+**On Google Cloud:** External Application Load Balancer with Certificate Manager. Google-managed certificates renew automatically; backends can receive HTTP inside the VPC or HTTPS for re-encryption.
+
+### TLS all the way to the app (End to end)
+
+Every hop is encrypted: browser to CloudFront, CloudFront to the load balancer, and the load balancer to each task. Inside a cluster, a service mesh can add mutual TLS so services also prove who they are to each other.
+
+**Why it exists:** Compliance rules (PCI DSS for card data, HIPAA for health data) and zero-trust designs assume the internal network can be compromised. Encrypting the last hop, and authenticating services with mutual TLS, means a foothold in the VPC does not reveal traffic.
+
+**Analogy:** An envelope that stays sealed until it reaches the person it is addressed to, with each courier checking the next courier's badge.
+
+**As a choice:** Re-encrypt every hop, optionally with mutual TLS between services.
+
+Pros:
+- Meets strict compliance and zero-trust rules
+- A foothold in the VPC sees no plaintext
+- mTLS proves service identity
+
+Cons:
+- Certificates on every task to rotate
+- More moving parts to debug
+- Some CPU and latency cost
+
+**Best for:** Payments, health and regulated data, and platforms adopting zero trust or a service mesh.
+
+**Gotchas:**
+- Your app now holds a certificate and private key. Rotate them automatically (a mesh or AWS Private CA with cert-manager); an expired internal certificate fails health checks and the target group goes unhealthy with 502 or 503.
+- The ALB does not verify target certificates, so re-encryption gives confidentiality but not proof of identity. Mutual TLS in a mesh adds that.
+- With an NLB and a TCP listener, TLS passes straight through to your app (true end to end, but no HTTP routing or WAF at the load balancer).
+- TLS on every hop costs some CPU and latency; it is usually small, but measure before and after.
+
+**On Google Cloud:** HTTPS backends and Cloud Service Mesh mTLS. Load balancers can use HTTPS or HTTP/2 to backends; Cloud Service Mesh (Istio-based) adds automatic mutual TLS between services.

@@ -8,6 +8,7 @@
 
 - **Build and bundle:** Runs once when you deploy, before any visitor arrives: your source code becomes small, cacheable files on the CDN.
 - **Who is visiting:** The same page is visited by people, search crawlers, attack bots and AI agents, and each takes a different path through it.
+- **Connection and protocols:** Before any page data moves: the browser opens a connection to the edge, encrypts it with TLS, and agrees which version of HTTP to speak over it.
 - **Edge, delivery and security:** Servers close to the visitor: they find the site, block bad traffic, serve cached files and add security rules before anything reaches your app.
 - **Rendering and loading strategy:** Where the HTML gets built (server, build step or browser) and when each piece of JavaScript is downloaded.
 - **Browser rendering engine:** Inside the browser: HTML and CSS are parsed side by side, meet in the render tree, and become pixels. Then JavaScript makes the page interactive.

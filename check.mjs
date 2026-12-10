@@ -261,6 +261,14 @@ if (has("bastion-ssm")) {
   if (ok(A && arr(A.criteria) && arr(A.options) && A.options.length >= 3, "node bastion-ssm: extras.access {criteria[], options[3+]} missing"))
     A.options.forEach((o) => ok(str(o.id) && str(o.label) && str(o.path) && ["bad", "ok", "good"].includes(o.verdict) && A.criteria.every((c) => str(o[c[0]])), `prod-access option ${o.id}: incomplete`));
 }
+if (has("tls-handshake")) {
+  const hs = ex("tls-handshake").handshake;
+  if (ok(hs && arr(hs.steps) && hs.steps.length >= 4 && arr(hs.failures) && hs.failures.length >= 3, "node tls-handshake: extras.handshake {steps[4+], failures[3+]} missing")) {
+    hs.steps.forEach((s, i) => ok(["client", "server"].includes(s.from) && str(s.msg) && str(s.detail), `tls-steps step ${i}: needs from (client|server), msg, detail`));
+    hs.failures.forEach((f) => ok(str(f.id) && str(f.label) && Number.isInteger(f.failAt) && f.failAt >= 1 && f.failAt < hs.steps.length && str(f.error) && str(f.detail) && str(f.fix), `tls-steps failure ${f.id}: needs id, label, failAt in range, error, detail, fix`));
+    ok(hs.failures.every((f) => /ERR_|unable|expired/i.test(f.error)), "tls-steps: every failure names the error the client shows");
+  }
+}
 if (has("msk")) {
   const k = ex("msk").kafka;
   ok(k && Number.isInteger(k.partitions) && k.partitions >= 2 && arr(k.keys) && k.keys.length >= k.partitions, "node msk: extras.kafka {partitions, keys[] ≥ partitions} missing");

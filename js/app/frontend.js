@@ -5,7 +5,7 @@
 
   var FE_KINDS = [
     ["build", "Build (deploy time)"], ["dns", "DNS lookup"], ["request", "Request"], ["response", "Response"],
-    ["token", "Session cookie"], ["render", "Rendering in the browser"], ["event", "Server push"]
+    ["connection", "Connection (TCP + TLS)"], ["token", "Session cookie"], ["render", "Rendering in the browser"], ["event", "Server push"]
   ];
 
   var PERSONA_NOTE = {

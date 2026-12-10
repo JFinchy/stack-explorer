@@ -764,8 +764,8 @@
     reset();
     var ids = {};
     ["infra", "system-design", "frontend", "delivery"].forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
-    eq(Object.keys(ids).length, 45, "45 distinct audio ids");
-    ok(ids["tab-delivery"] && ids["infra-clients"] && ids["infra-private-access"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
+    eq(Object.keys(ids).length, 46, "46 distinct audio ids");
+    ok(ids["tab-delivery"] && ids["infra-clients"] && ids["infra-private-access"] && ids["fe-connection"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
     ok(!ids["infra-realtime"], "real-time shares the Clients audio");
   });
 
@@ -906,6 +906,74 @@
     ok(chip("msk") && chip("msk").offsetParent, "MSK in the async band");
     ok(/partitions up front/.test($("#panel-infra").textContent), "MSK rule shown");
     ok(/dead-letter topic/.test(JSON.stringify(C.flows)), "DLQ segment has a Kafka dead-letter topic variant");
+  });
+
+  // ======================= CONNECTION AND PROTOCOLS =======================
+  function feq(sel) { return $("#panel-frontend " + sel); }
+  function fePress(key) { var b = feq('[data-focus-key="' + key + '"]'); ok(b, "control " + key); b.focus(); b.click(); return b; }
+
+  T("proto", "Frontend band: HTTP, TCP/UDP, TLS and certificates shown; HTTP version picker drives rules and the connect side trip", function () {
+    reset(); App.switchTab("frontend");
+    var band = $('#panel-frontend [data-layer="fe-connection"]') || feq('[data-node="tls-handshake"]').closest("section");
+    ok(band, "connection band rendered");
+    ["http-basics", "tcp-udp", "tls-handshake", "tls-certificates", "http-2"].forEach(function (id) { var c = feq('[data-node="' + id + '"]'); ok(c && c.offsetParent, id + " visible"); });
+    ok(/SSL/.test(feq('[data-node="tls-handshake"]').textContent), "TLS chip mentions SSL");
+    var plan = App.views.frontend.plan, con = plan.segments.filter(function (s) { return s.id === "connect"; })[0];
+    ok(con && /TLS 1\.3/.test(con.label) && con.kind === "connection", "connect segment with TLS 1.3 label");
+    App.setPick("http-version", "http-3");
+    con = App.views.frontend.plan.segments.filter(function (s) { return s.id === "connect"; })[0];
+    ok(/QUIC/.test(con.label), "HTTP/3 connect label mentions QUIC");
+    ok(/UDP port 443/.test($("#panel-frontend").textContent), "HTTP/3 fallback rule shown");
+    App.setPick("http-version", "http-1-1");
+    ok(/six per host/.test($("#panel-frontend").textContent), "HTTP/1.1 warning shown");
+    App.switchTab("infra");
+  });
+
+  T("proto", "round-trip model: HTTP/3 fewest, TLS 1.2 costs one more, return visit 0-RTT", function () {
+    reset();
+    var r = function (http, tls, repeat) { return App.connectSteps({ http: http, tls: tls, repeat: repeat, dns: true }).rtt; };
+    eq(r("http-2", "1.3", false), 4, "DNS + TCP + TLS 1.3 + request");
+    eq(r("http-2", "1.2", false), 5, "TLS 1.2 adds a round trip");
+    eq(r("http-3", "1.2", false), 3, "HTTP/3 ignores the TLS choice: DNS + QUIC + request");
+    eq(r("http-3", "1.3", true), 1, "return visit: 0-RTT, cached DNS");
+    ok(App.connectSteps({ http: "http-1-1", tls: "1.3", repeat: false, dns: false }).assetsRtt > App.connectSteps({ http: "http-2", tls: "1.3", repeat: false, dns: false }).assetsRtt, "HTTP/1.1 needs more round trips for the extra files");
+    App.switchTab("frontend");
+    fePress("tt-tls:1.2");
+    eq(feq('[data-tt-row="http-2"]').getAttribute("data-rtt"), "5", "HTTP/2 row shows 5 round trips with TLS 1.2");
+    ok(/HTTP\/3/.test(feq('[data-tt="result"]').textContent) && /200 ms|300 ms/.test(feq('[data-tt="result"]').textContent), "readout names the fastest and the saving: " + feq('[data-tt="result"]').textContent);
+    eq(document.activeElement.getAttribute("data-focus-key"), "tt-tls:1.2", "focus kept");
+    App.switchTab("infra");
+  });
+
+  T("proto", "TLS step-through: steps advance; each failure stops at its step with the browser error and no HTTP status", function () {
+    reset(); App.switchTab("frontend");
+    eq($$("#panel-frontend .tls-step").length, 1, "starts at step 1");
+    fePress("tls:next"); fePress("tls:next");
+    eq($$("#panel-frontend .tls-step").length, 3, "two steps later");
+    fePress("tls:all");
+    ok(/Handshake complete/.test(feq('[data-tls="result"]').textContent), "healthy handshake completes");
+    ok(document.activeElement && document.activeElement.getAttribute("data-focus-key") !== "tls:all", "focus moved off the disabled button");
+    var sel = $("#tls-break");
+    C.nodes["tls-handshake"].extras.handshake.failures.forEach(function (f) {
+      sel = $("#tls-break"); sel.value = f.id; sel.dispatchEvent(new Event("change"));
+      fePress("tls:all");
+      var res = feq('[data-tls="result"]').textContent;
+      ok(res.indexOf(f.error) !== -1 && /No HTTP status/.test(res), f.id + ": error shown");
+      eq($$("#panel-frontend .tls-step").length, f.failAt + 1, f.id + ": stops at step " + (f.failAt + 1));
+      ok(feq(".tls-step.tls-failed"), f.id + ": failing step marked");
+    });
+    App.switchTab("infra");
+  });
+
+  T("proto", "Infrastructure: where TLS ends picker, ACM in the rail, edge-only warns about plain HTTP", function () {
+    reset();
+    ok(chip("acm") && chip("acm").offsetParent, "ACM in the rail");
+    ok(/new HTTPS connection to the origin/.test(JSON.stringify(SE.flatHops(infra().plan.forward).filter(function (h) { return h.node === "cloudfront"; })[0].label)), "CloudFront re-encrypts by default");
+    App.setPick("tls-mode", "tls-edge-only");
+    ok(/plain HTTP/.test(SE.flatHops(infra().plan.forward).filter(function (h) { return h.node === "cloudfront"; })[0].label), "edge-only label");
+    ok(/origin protocol policy to HTTPS only/.test($("#panel-infra").textContent), "edge-only warning shown");
+    App.setPick("tls-mode", "tls-end-to-end"); App.setPick("lb", "nlb");
+    ok(/passes straight through/.test($("#panel-infra").textContent), "NLB passthrough note");
   });
 
   window.__runSuite = function (groups) {
