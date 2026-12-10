@@ -93,8 +93,10 @@ async function main() {
     try {
       await load("#delivery");
       evalJs("App.views.delivery.pause(); true");
+      evalJs("document.querySelector('[data-audio=\"dl-ci\"]').scrollIntoView({ block: 'center', behavior: 'instant' }); true"); await sleep(150);
       ab(["click", '[data-audio="dl-ci"]']); await sleep(1200);
       check("audio: a missing file says so", /Audio not added yet \(audio\/dl-ci\.m4a\)/.test(evalJs("document.querySelector('[data-audio=\"dl-ci\"]').parentNode.textContent")));
+      evalJs("document.querySelector('[data-audio=\"tab-delivery\"]').scrollIntoView({ block: 'center', behavior: 'instant' }); true"); await sleep(150);
       ab(["click", '[data-audio="tab-delivery"]']); await sleep(1500);
       evalJs("document.querySelectorAll('audio').forEach(function (a) { a.muted = true; }); true");
       const st = evalJs("(function(){ var b=document.querySelector('[data-audio=\"tab-delivery\"]'), el=document.querySelector('[data-audio-el=\"tab-delivery\"]'); return b.getAttribute('data-state') + '|' + b.getAttribute('aria-label') + '|' + (!el.paused); })()");

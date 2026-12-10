@@ -75,6 +75,7 @@ Seat inventory needs strong consistency and multi-row transactions, which Aurora
 - **Hot keys:** Everyone wants the same front-row seats, so a few rows take all the contention; per-seat conditional writes keep each conflict small and fast.
 - **Saga:** Hold, charge, confirm and issue tickets span services; if payment fails the saga releases the hold, and if confirmation fails it refunds.
 - **Rate limiting:** Per-IP and per-account limits stop bots from grabbing seats faster than people can.
+- **Distributed locks and fencing tokens:** A seat hold is a short lease; a fencing token or conditional write in Aurora stops a buyer whose hold expired from still claiming the seat.
 
 ### Key trade-offs
 - **Pessimistic locking (SELECT FOR UPDATE) vs Optimistic concurrency (conditional update).** Pick Pessimistic locking (SELECT FOR UPDATE): When contention per seat is high and you would rather make others wait than retry. Pick Optimistic concurrency (conditional update): When most attempts succeed: UPDATE ... WHERE status = 'available' either changes one row or none, with no long locks.

@@ -764,9 +764,148 @@
     reset();
     var ids = {};
     ["infra", "system-design", "frontend", "delivery"].forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
-    eq(Object.keys(ids).length, 44, "44 distinct audio ids");
-    ok(ids["tab-delivery"] && ids["infra-clients"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
+    eq(Object.keys(ids).length, 45, "45 distinct audio ids");
+    ok(ids["tab-delivery"] && ids["infra-clients"] && ids["infra-private-access"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
     ok(!ids["infra-realtime"], "real-time shares the Clients audio");
+  });
+
+  // ======================= MECHANISMS (System design) =======================
+  function sdW(attr) { var r = $('#panel-system-design [' + attr + ']'); return r && r.closest(".sd-widgets > *"); }
+  function press(key) { var b = $('#panel-system-design [data-focus-key="' + key + '"]'); ok(b, "control " + key); b.focus(); b.click(); return b; }
+  function slide(id, v) { var e = $("#" + id); e.value = v; e.dispatchEvent(new Event("change")); }
+
+  T("mech", "every system design widget renders, and circuit breaker is listed as a building block", function () {
+    reset(); App.switchTab("system-design");
+    var defs = Object.keys(C.widgets).filter(function (w) { return C.widgets[w].tab === "system-design"; });
+    eq($$("#panel-system-design .sd-widgets > *").length, defs.length, "one card per system-design widget");
+    ok(defs.length >= 11, "11+ widgets");
+    var grid = $("#panel-system-design").textContent;
+    ["Circuit breaker", "Bulkhead", "Bloom filter", "Event sourcing", "Change data capture", "Distributed locks"].forEach(function (n) { ok(grid.indexOf(n) !== -1, n + " shown"); });
+    App.switchTab("infra");
+  });
+
+  T("mech", "consistency vs availability: partition makes CP refuse and AP go stale", function () {
+    reset(); App.switchTab("system-design");
+    var o = App.capOutcome({ w: 2, r: 2, part: true });
+    ok(o.write.ok && !o.read.ok, "quorum: east writes, west read refused");
+    o = App.capOutcome({ w: 1, r: 1, part: true });
+    ok(o.write.ok && o.read.ok && o.read.stale, "W1 R1: both answer, read stale");
+    o = App.capOutcome({ w: 2, r: 2, part: false });
+    ok(o.read.value === 2 && !o.read.stale && o.overlap, "no partition, quorum reads latest");
+    press("cap-preset:q");
+    var cb = $('#panel-system-design [data-cap="part"]'); cb.checked = true; cb.dispatchEvent(new Event("change"));
+    ok(/503/.test($('#panel-system-design [data-cap="read"]').textContent), "read 503 under partition");
+    ok(/CP/.test($('#panel-system-design [data-cap="verdict"]').textContent), "CP verdict");
+    press("cap-preset:ap");
+    ok(/stale/.test($('#panel-system-design [data-cap="read"]').textContent) && /AP/.test($('#panel-system-design [data-cap="verdict"]').textContent), "AP verdict");
+    eq(document.activeElement && document.activeElement.getAttribute("data-focus-key"), "cap-preset:ap", "focus kept after redraw");
+    App.switchTab("infra");
+  });
+
+  T("mech", "circuit breaker fails fast; retries with jitter beat synchronised retries", function () {
+    reset(); App.switchTab("system-design");
+    var off = App.breakerSim({ on: false, threshold: 50 }), on = App.breakerSim({ on: true, threshold: 50 });
+    ok(on.waited < off.waited && on.fast > 0 && off.fast === 0, "breaker reduces time waiting: " + on.waited + " vs " + off.waited);
+    ok(on.firstOk != null && on.firstOk >= 26, "half-open detects recovery");
+    press("cb:off");
+    ok(/36 s/.test($('#panel-system-design [data-cb="result"]').textContent), "no breaker waits 36 s");
+    var im = App.retrySim("immediate"), bo = App.retrySim("backoff"), ji = App.retrySim("jitter");
+    ok(ji.peak < im.peak && ji.doneAt != null && (im.doneAt == null || ji.doneAt < im.doneAt), "jitter peak and finish beat immediate");
+    ok(bo.left > 0, "synchronised backoff never recovers in the window");
+    ok(ji.total < im.total, "jitter sends fewer requests");
+    press("rj:jitter");
+    ok(/All 1,000 clients are served/.test($('#panel-system-design [data-rj="result"]').textContent), "jitter readout");
+    App.switchTab("infra");
+  });
+
+  T("mech", "Kafka: idle consumers past partition count, keys remap when partitions grow", function () {
+    reset(); App.switchTab("system-design");
+    eq(App.kafkaAssign(6, 8).idle, 2, "8 consumers on 6 partitions → 2 idle");
+    eq(App.kafkaPartition("user-1", 6), App.kafkaPartition("user-1", 6), "stable partition per key");
+    slide("kp-c", 8);
+    ok(/2 consumers sit idle/.test($('#panel-system-design [data-kp="result"]').textContent), "idle readout");
+    var box = sdW('data-kp="result"'); var more = $('[data-focus-key="kp:more"]', box); more.checked = true; more.dispatchEvent(new Event("change"));
+    ok($('#panel-system-design [data-kp="moved"]') && $$('#panel-system-design [data-partition]').length === 8, "8 partitions and moved keys reported");
+    App.switchTab("infra");
+  });
+
+  T("mech", "Bloom filter: no false negatives, false positives explained", function () {
+    reset(); App.switchTab("system-design");
+    ["alice", "bob", "carol", "dave"].forEach(function (w) { App.bloomBits(w).forEach(function (b) { ok(b >= 0 && b < 32, "bit in range"); }); });
+    press("bf:try:bob");
+    ok(/really was added/.test($('#panel-system-design [data-bf="verdict"]').textContent), "added name: probably yes");
+    press("bf:try:erin");
+    ok(/definitely not|false positive/.test($('#panel-system-design [data-bf="verdict"]').textContent), "erin verdict");
+    press("bf:more");
+    var fpBtn = $$('#panel-system-design [data-focus-key^="bf:try:"]').filter(function (b) { return ["erin", "bob"].indexOf(b.textContent) === -1; })[0];
+    ok(fpBtn, "a false-positive example is offered once the filter fills up");
+    fpBtn.click();
+    ok(/false positive/.test($('#panel-system-design [data-bf="verdict"]').textContent), "false positive verdict");
+    ok(App.bloomFpRate(14) > App.bloomFpRate(4), "rate rises as it fills");
+    App.switchTab("infra");
+  });
+
+  T("mech", "leader election needs a majority; backpressure bounds waiting", function () {
+    reset(); App.switchTab("system-design");
+    var st = App.raftStep({ down: [], split: false, leader: 1, term: 1 }, "none");
+    st = App.raftStep(st, "split");
+    ok(st.canWrite && st.leader >= 3 && st.stale === 1, "majority side elects, old leader cut off");
+    st = App.raftStep(App.raftStep(App.raftStep({ down: [], split: false, leader: 1, term: 1 }, "stop-follower"), "stop-follower"), "stop-follower");
+    ok(!st.canWrite && st.leader === null, "2 of 5 cannot elect");
+    press("le:stop-leader");
+    ok(/Term 2/.test($('#panel-system-design [data-le="result"]').textContent), "new term after leader stops");
+    var u = App.backpressureSim({ prod: 150, cons: 100, bounded: false }), b = App.backpressureSim({ prod: 150, cons: 100, bounded: true });
+    ok(u.depth === 3000 && b.depth === 500 && b.shed === 2500, "unbounded grows, bounded sheds");
+    press("bp:bounded");
+    ok(/429/.test($('#panel-system-design [data-bp="result"]').textContent), "bounded readout mentions 429");
+    App.switchTab("infra");
+  });
+
+  // ======================= PRIVATE ACCESS, IP VERSIONS, KAFKA =======================
+  T("access", "IP picker: dual-stack shows the egress-only gateway and its rule; IPv6 counts are exact", function () {
+    reset();
+    ok(!chip("egress-only-igw") || !chip("egress-only-igw").offsetParent, "egress-only hidden for IPv4 only");
+    App.setPick("ip-version", "ip-dual-stack");
+    ok(chip("egress-only-igw") && chip("egress-only-igw").offsetParent, "egress-only gateway shown");
+    ok(/IPv6 twin/.test($("#panel-infra").textContent), "dual-stack rule shown");
+    eq(App.ipBlock(6, 64).count, "18,446,744,073,709,551,616", "2^64");
+    eq(App.ipBlock(4, 24).usableAws, "251", "/24 minus 5 reserved");
+    var b = $('#panel-infra [data-focus-key="ip:6"]'); b.focus(); b.click();
+    ok(/2001:db8/.test($('#panel-infra [data-ip="result"]').closest("details, .widget, section").textContent), "IPv6 example address");
+    eq(document.activeElement.getAttribute("data-focus-key"), "ip:6", "focus kept");
+  });
+
+  T("access", "private access band: VPN, Direct Connect, zero trust (Zscaler et al.), firewalls; NetworkPolicy only with EKS", function () {
+    reset();
+    ["site-to-site-vpn", "direct-connect", "client-vpn", "sse-ztna", "transit-gateway", "privatelink", "bastion-ssm", "network-firewall", "gwlb-ngfw", "dns-firewall"].forEach(function (id) { ok(chip(id) && chip(id).offsetParent, id + " visible"); });
+    ok(/Zscaler/.test(chip("sse-ztna").textContent), "Zscaler named on the chip");
+    ok(!chip("k8s-network-policy") || !chip("k8s-network-policy").offsetParent, "NetworkPolicy hidden without EKS");
+    App.setPick("compute", "eks");
+    ok(chip("k8s-network-policy") && chip("k8s-network-policy").offsetParent, "NetworkPolicy shown with EKS");
+    var z = C.nodes["sse-ztna"].config.value;
+    ["Zscaler", "Netskope", "Cloudflare", "Prisma Access"].forEach(function (v) { ok(z.indexOf(v) !== -1, v + " listed"); });
+  });
+
+  T("access", "firewall and prod-access widgets react", function () {
+    reset();
+    var sel = $("#fw-threat"); sel.value = "exfil"; sel.dispatchEvent(new Event("change"));
+    var res = $('#panel-infra [data-fw="result"]').textContent;
+    ok(/Network Firewall/.test(res) && /DNS Firewall/.test(res), "exfiltration stopped by Network Firewall and DNS Firewall: " + res);
+    eq($('#panel-infra tr[data-fw="sg-app"] td[data-verdict]').getAttribute("data-verdict"), "no", "security group cannot");
+    sel = $("#fw-threat"); sel.value = "lateral"; sel.dispatchEvent(new Event("change"));
+    ok(/NetworkPolicy/.test($('#panel-infra [data-fw="result"]').textContent), "lateral movement → NetworkPolicy");
+    var b = $('#panel-infra [data-focus-key="pa:ssm"]'); b.focus(); b.click();
+    ok(/None/.test($('#panel-infra [data-pa="result"]').textContent) && /recommended/.test($('#panel-infra [data-pa="result"]').textContent), "Session Manager: no open ports, recommended");
+    b = $('#panel-infra [data-focus-key="pa:bastion"]'); b.click();
+    ok(/22/.test($('#panel-infra [data-pa="result"]').textContent), "bastion opens 22");
+  });
+
+  T("access", "Kafka (MSK) is a messaging option with its own DLQ wording and rule", function () {
+    reset();
+    App.setPick("queue", "msk");
+    ok(chip("msk") && chip("msk").offsetParent, "MSK in the async band");
+    ok(/partitions up front/.test($("#panel-infra").textContent), "MSK rule shown");
+    ok(/dead-letter topic/.test(JSON.stringify(C.flows)), "DLQ segment has a Kafka dead-letter topic variant");
   });
 
   window.__runSuite = function (groups) {

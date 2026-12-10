@@ -287,4 +287,114 @@
       } }, failed ? "Restore" : (ha === "ha-multi-region" ? "Simulate Region 1 failure" : "Simulate primary failure"))));
     if (failed) box.appendChild(h("p.widget-intro", null, ha === "ha-single-az" ? "Nothing to fail over to: requests get errors (DB: connection refused → your API returns 503) until the instance recovers or you restore a backup." : "Clients reconnect to the new primary; in-flight transactions fail and must be retried."));
   };
+
+  // IPv4 vs IPv6 anatomy ----------------------------------------------------------------
+  /** Address counts for a prefix length in each family, as exact strings (IPv6 counts exceed Number precision). */
+  App.ipBlock = function (fam, prefix) {
+    var bits = (fam === 4 ? 32 : 128) - prefix;
+    var n = BigInt(2) ** BigInt(bits);
+    return { hostBits: bits, count: n.toLocaleString("en-US"), usableAws: fam === 4 ? (n > BigInt(5) ? (n - BigInt(5)).toLocaleString("en-US") : "0") : null };
+  };
+  W["ip-anatomy"] = function (box) {
+    var s = ws("ip-anatomy"); if (!s.fam) { s.fam = sel("ip-version") === "ip-dual-stack" ? 6 : 4; s.p4 = 24; s.p6 = 64; }
+    var EX = { 4: { addr: "10.0.1.25", groups: ["00001010", "00000000", "00000001", "00011001"], total: 32, step: 8 },
+               6: { addr: "2001:db8:1234:1a01::25", groups: ["2001", "0db8", "1234", "1a01", "0000", "0000", "0000", "0025"], total: 128, step: 16 } };
+    function draw(b) {
+      var e = EX[s.fam], pfx = s.fam === 4 ? s.p4 : s.p6, blk = App.ipBlock(s.fam, pfx);
+      b.appendChild(h("div.rs-controls", { role: "group", "aria-label": "Address family" }, [[4, "IPv4 (32 bits)"], [6, "IPv6 (128 bits)"]].map(function (o) {
+        var on = s.fam === o[0];
+        return h("button.btn.small" + (on ? ".primary" : ""), { type: "button", "aria-pressed": on ? "true" : "false", "data-focus-key": "ip:" + o[0],
+          onclick: function () { s.fam = o[0]; again(); } }, o[1]);
+      })));
+      var min = s.fam === 4 ? 16 : 48, max = s.fam === 4 ? 28 : 64;
+      b.appendChild(h("div.ft-row", null, h("label", { "for": "ip-pfx" }, "Prefix length "),
+        h("input", { type: "range", id: "ip-pfx", min: min, max: max, step: s.fam === 4 ? 1 : 4, value: pfx, "data-focus-key": "ip:pfx", "aria-valuetext": "/" + pfx,
+          onchange: function (ev) { if (s.fam === 4) s.p4 = +ev.target.value; else s.p6 = +ev.target.value; again(); } }), h("strong", null, " /" + pfx)));
+      // bit strip: network part vs host part
+      var digitsPer = s.fam === 4 ? 8 : 4, bitsPerDigit = s.fam === 4 ? 1 : 4;
+      var strip = h("div.ip-strip", { "data-ip": "strip", "aria-hidden": "true" }, e.groups.map(function (g, gi) {
+        return h("span.ip-group", null, g.split("").map(function (ch, ci) {
+          var bitStart = gi * e.step + ci * bitsPerDigit, net = bitStart + bitsPerDigit <= pfx, mixed = !net && bitStart < pfx;
+          return h("span.ip-d" + (net ? ".net" : mixed ? ".mixed" : ".host"), null, ch);
+        }));
+      }));
+      b.appendChild(h("p.mono", null, (s.fam === 4 ? "Dotted decimal: " : "Hex groups, with :: for runs of zeros: ") + e.addr + "/" + pfx));
+      b.appendChild(h("div.git-scroll", null, strip));
+      b.appendChild(h("p.rs-key", { "aria-hidden": "true" }, h("span", null, h("i.ip-k.net"), "network part (" + pfx + " bits)"), h("span", null, h("i.ip-k.host"), "host part (" + blk.hostBits + " bits)")));
+      b.appendChild(h("div.readout", { "data-ip": "result" },
+        h("p", null, "A /" + pfx + " holds ", h("strong", { "data-ip": "count" }, blk.count), " addresses" + (blk.usableAws ? " (" + blk.usableAws + " usable in an AWS subnet, which reserves 5)." : ".")),
+        h("p", null, s.fam === 4 ? "There are about 4.3 billion IPv4 addresses in total, which is why servers sit on private ranges behind NAT."
+          : "AWS gives a VPC a /56 and each subnet a /64: 2^64 addresses per subnet, so you never run out and no NAT is needed. 2001:db8::/32 is reserved for documentation."),
+        h("p", null, s.fam === 4 ? "Written as 4 numbers (0–255), one per 8 bits." : "Written as 8 groups of 4 hex digits, one per 16 bits; leading zeros drop and one run of zero groups becomes ::.")));
+      b.appendChild(h("p", null, learn("ip-ipv4"), " · ", learn("ip-dual-stack")));
+    }
+    function again() {
+      var key = document.activeElement && box.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus-key") : null;
+      box.innerHTML = ""; draw(box);
+      if (key) { var el = box.querySelector('[data-focus-key="' + key + '"]'); if (el) el.focus(); }
+      var pfx = s.fam === 4 ? s.p4 : s.p6; App.announce("IPv" + s.fam + " /" + pfx + ": " + App.ipBlock(s.fam, pfx).count + " addresses.");
+    }
+    draw(box);
+  };
+
+  // Which firewall stops what -----------------------------------------------------------
+  W["firewall-layers"] = function (box) {
+    var L = ex("network-firewall").layers; if (!L) return;
+    var s = ws("firewall-layers"); if (!s.t) s.t = L.threats[0].id;
+    var WORD = { stop: "✓ stops it", partial: "◐ partly", no: "✗ cannot" };
+    function draw(b) {
+      var th = L.threats.filter(function (t) { return t.id === s.t; })[0];
+      b.appendChild(h("div.ft-row", null, h("label", { "for": "fw-threat" }, "Attack "),
+        h("select", { id: "fw-threat", "data-focus-key": "fw:t", onchange: function (e) { s.t = e.target.value; again(); } },
+          L.threats.map(function (t) { return h("option", { value: t.id, selected: t.id === s.t ? true : null }, t.label); }))));
+      b.appendChild(h("div.table-scroll", { tabindex: "0", role: "region", "aria-label": "Firewalls compared for this attack" }, h("table.ft-table.fw-table", null,
+        h("caption.sr-only", null, "What each firewall can do against: " + th.label),
+        h("thead", null, h("tr", null, ["Firewall", "Sees", "Matches on", "Against this attack"].map(function (t) { return h("th", { scope: "col" }, t); }))),
+        h("tbody", null, L.firewalls.map(function (f) {
+          var v = th.verdicts[f.node];
+          return h("tr", { "data-fw": f.node, "class": v ? "fw-" + v[0] : "fw-na" },
+            h("th", { scope: "row" }, h("button.linkish", { type: "button", onclick: function (e) { App.Modal.open(f.node, { opener: e.currentTarget }); } }, App.nodeName(f.node))),
+            h("td", null, f.sees), h("td", null, f.matches),
+            h("td", { "data-verdict": v ? v[0] : "na" }, v ? [h("strong", null, WORD[v[0]]), " · " + v[1]] : h("span.muted", null, "not relevant here")));
+        })))));
+      var stoppers = L.firewalls.filter(function (f) { var v = th.verdicts[f.node]; return v && v[0] === "stop"; }).map(function (f) { return App.nodeName(f.node); });
+      b.appendChild(h("p.readout", { "data-fw": "result" }, stoppers.length ? "Stopped by: " + stoppers.join(" and ") + ". No single firewall covers every attack, which is why they are layered." : "Nothing here stops it fully."));
+    }
+    function again() {
+      var key = document.activeElement && box.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus-key") : null;
+      box.innerHTML = ""; draw(box);
+      if (key) { var el = box.querySelector('[data-focus-key="' + key + '"]'); if (el) el.focus(); }
+      var th = L.threats.filter(function (t) { return t.id === s.t; })[0];
+      App.announce(box.querySelector('[data-fw="result"]').textContent + " (" + th.label + ")");
+    }
+    draw(box);
+  };
+
+  // How an engineer reaches production ---------------------------------------------------
+  W["prod-access"] = function (box) {
+    var A = ex("bastion-ssm").access; if (!A) return;
+    var s = ws("prod-access"); if (!s.o) s.o = "bastion";
+    var MARK = { bad: "✗ avoid", ok: "◐ acceptable", good: "✓ recommended" };
+    function draw(b) {
+      var o = A.options.filter(function (x) { return x.id === s.o; })[0];
+      b.appendChild(h("div.rs-controls", { role: "group", "aria-label": "Access method" }, A.options.map(function (x) {
+        var on = x.id === s.o;
+        return h("button.btn.small" + (on ? ".primary" : ""), { type: "button", "aria-pressed": on ? "true" : "false", "data-focus-key": "pa:" + x.id,
+          onclick: function () { s.o = x.id; again(); } }, x.label);
+      })));
+      b.appendChild(h("p.mono.pa-path", { "data-pa": "path" }, o.path));
+      b.appendChild(h("dl.pa-grid", { "data-pa": "result" }, A.criteria.map(function (c) { return [h("dt", null, c[1]), h("dd", null, o[c[0]])]; }),
+        h("dt", null, "Verdict"), h("dd", { "class": "pa-" + o.verdict }, h("strong", null, MARK[o.verdict]))));
+      b.appendChild(h("p", null, learn("bastion-ssm"), " · ", learn("sse-ztna"), " · ", learn("client-vpn")));
+    }
+    function again() {
+      var key = document.activeElement && box.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus-key") : null;
+      box.innerHTML = ""; draw(box);
+      if (key) { var el = box.querySelector('[data-focus-key="' + key + '"]'); if (el) el.focus(); }
+      var o = A.options.filter(function (x) { return x.id === s.o; })[0];
+      App.announce(o.label + ": " + MARK[o.verdict] + ". Inbound ports: " + o.ports + ".");
+    }
+    draw(box);
+  };
+
 })(window);

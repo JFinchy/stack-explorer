@@ -17,6 +17,7 @@
 - **Async messaging:** Work that does not need to finish before the user gets an answer goes onto a queue or event bus.
 - **Caching:** A fast in-memory copy of hot data, checked before the database.
 - **Data:** Where data lives for good: a database for records, object storage for files.
+- **Private access and firewalls:** Off the request path: other ways into the private network (offices, engineers, other VPCs) and the firewalls that inspect traffic beyond what security groups can see.
 - **Cross-cutting:** Services every layer uses: permissions, secrets, encryption, logs and AI.
 - Scenario "Normal request (cache miss)"
 - Scenario "CloudFront cache hit": ends with 200 OK (X-Cache: Hit from cloudfront)

@@ -334,7 +334,8 @@
         { id: "hot-keys", why: "A stadium letting out or an airport concentrates demand in one cell; hot cells are split into finer cells or served by more replicas." },
         { id: "backpressure", why: "Location streams are bursty; Kinesis buffers history writes so slow analytics never slows matching." },
         { id: "saga", why: "A trip spans matching, driver acceptance, dispatch and payment; compensating steps release the driver and cancel charges if one step fails." },
-        { id: "idempotency-keys", why: "A rider who taps 'request' twice on bad signal must get one trip, not two." }
+        { id: "idempotency-keys", why: "A rider who taps 'request' twice on bad signal must get one trip, not two." },
+        { id: "geospatial-index", why: "Driver positions become geohash or H3 cells, so \"drivers within 2 km\" reads a handful of cells instead of scanning every driver." }
       ],
       tradeoffs: [
         { a: "Geohash", b: "H3 hexagons", pickA: "When you want simple string prefixes that work in any key-value store.", pickB: "When equal-distance neighbors matter: hexagon cells have uniform neighbor distance and avoid geohash's edge effects." },
@@ -378,7 +379,8 @@
         { id: "idempotency-keys", why: "A buyer who double-clicks 'Pay' or retries after a timeout must not hold two seats or be charged twice." },
         { id: "hot-keys", why: "Everyone wants the same front-row seats, so a few rows take all the contention; per-seat conditional writes keep each conflict small and fast." },
         { id: "saga", why: "Hold, charge, confirm and issue tickets span services; if payment fails the saga releases the hold, and if confirmation fails it refunds." },
-        { id: "rate-limiting", why: "Per-IP and per-account limits stop bots from grabbing seats faster than people can." }
+        { id: "rate-limiting", why: "Per-IP and per-account limits stop bots from grabbing seats faster than people can." },
+        { id: "distributed-locks", why: "A seat hold is a short lease; a fencing token or conditional write in Aurora stops a buyer whose hold expired from still claiming the seat." }
       ],
       tradeoffs: [
         { a: "Pessimistic locking (SELECT FOR UPDATE)", b: "Optimistic concurrency (conditional update)", pickA: "When contention per seat is high and you would rather make others wait than retry.", pickB: "When most attempts succeed: UPDATE ... WHERE status = 'available' either changes one row or none, with no long locks." },
@@ -423,7 +425,8 @@
         { id: "saga", why: "A payment crosses your database and an external provider, which cannot share a transaction; the saga defines each step and its compensation (void, refund)." },
         { id: "transactional-outbox", why: "State change and 'payment succeeded' event are written in one transaction, so a crash can never leave one without the other." },
         { id: "replication", why: "A synchronous multi-AZ storage layer means an acknowledged ledger write survives losing a node." },
-        { id: "cap-pacelc", why: "For money you choose consistency over availability in a partition: a request may fail and be retried, but the ledger must never disagree with itself." }
+        { id: "cap-pacelc", why: "For money you choose consistency over availability in a partition: a request may fail and be retried, but the ledger must never disagree with itself." },
+        { id: "retries-backoff", why: "Provider calls time out; retries with backoff and jitter, always with the same idempotency key, recover without a retry storm or a double charge." }
       ],
       tradeoffs: [
         { a: "Synchronous provider call", b: "Asynchronous with webhook", pickA: "For simple flows where the caller can wait a few seconds for the result.", pickB: "When provider latency varies or 3-D Secure may need user action; return 'pending' and finish on the webhook." },

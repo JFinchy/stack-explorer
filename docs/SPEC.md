@@ -60,19 +60,21 @@ Lay the page out vertically, top to bottom, following the path of a request. AWS
    - The VPC drawn as a boundary around everything below this band, with its CIDR range shown as a grid of /24 blocks and a legend (public, private app, private data, unallocated).
    - Public and private subnets across two Availability Zones.
    - Internet Gateway on the path, NAT Gateway to the side for outbound-only traffic.
+   - IP addressing picker (IPv4 only, dual-stack IPv4 + IPv6). Dual-stack adds the egress-only internet gateway beside the NAT Gateway and a warning that every firewall rule needs an IPv6 twin. An "IPv4 vs IPv6 addresses" widget shows the network and host bits and the exact address count for a prefix in each family (IPv6 examples use 2001:db8::/32).
    - NACLs and security groups drawn as full-width striped wall bars, each listing its ingress and egress rules.
 6. Load balancing and API entry: picker of ALB, NLB and API Gateway. Show the EKS ingress controller only when compute is EKS and the load balancer is ALB; it configures the ALB and is not in the data path.
 7. Middle layer: picker of GraphQL gateway, BFF and direct-to-service. DataLoader widget with an on/off switch: off shows N+1 fan-out, on shows the asks collapsing into one batched call. State that the DataLoader cache is per request, not shared across users.
 8. Compute: picker of ECS on Fargate, EKS and Lambda, plus architecture style (monolith vs microservices) and state (stateless vs stateful). A task/pod/concurrency slider with a throughput readout that shows its formula and assumptions. Circuit breakers and feature flags as pattern nodes.
-9. Async messaging: picker of SQS, SNS, EventBridge and Kinesis, with a dead-letter queue and a widget showing retries ending in the DLQ.
+9. Async messaging: picker of SQS, SNS, EventBridge, Kinesis and Amazon MSK (Apache Kafka), with a dead-letter queue and a widget showing retries ending in the DLQ.
 10. Caching: picker of ElastiCache (Valkey / Redis OSS), ElastiCache Memcached, DAX and no cache. Cache-aside widget (hit, miss, set with TTL).
 11. Data:
     - Picker: Aurora/RDS for PostgreSQL, DynamoDB, DocumentDB.
     - Connection pooling picker (RDS Proxy, PgBouncer, no pooler), shown only for Aurora/RDS.
     - High-availability picker (single-AZ, multi-AZ active-passive, multi-Region active-active) with a widget whose text matches the selected engine.
     - S3 to the side.
-12. Cross-cutting rail: a sticky column for IAM, Secrets Manager, KMS, CloudWatch and Bedrock.
-13. Cloud toggle: AWS ↔ Google Cloud swaps every component name to its GCP equivalent with a one-line note on the meaningful difference. Names and notes only.
+12. Private access and firewalls (inside the VPC, below Data, every item off the request path): Site-to-Site VPN, Direct Connect, Transit Gateway / VPC peering, Client VPN, zero trust / SSE (Zscaler, Netskope, Cloudflare One, Palo Alto Prisma Access; AWS Verified Access), bastion host vs Session Manager, PrivateLink / VPC endpoints, Route 53 Resolver DNS Firewall, AWS Network Firewall, third-party NGFW behind Gateway Load Balancer, and Kubernetes NetworkPolicy (only with EKS). Widgets: "Which firewall stops what?" (attack → which firewall stops it, partly helps, or cannot see it) and "How does an engineer reach the production database?" (bastion, client VPN, Session Manager, zero trust compared on open ports, credentials, scope and audit).
+13. Cross-cutting rail: a sticky column for IAM, Secrets Manager, KMS, CloudWatch and Bedrock.
+14. Cloud toggle: AWS ↔ Google Cloud swaps every component name to its GCP equivalent with a one-line note on the meaningful difference. Names and notes only.
 
 ## Flow
 
@@ -110,13 +112,21 @@ Each question card has:
 6. Where it breaks: the bottleneck or failure mode the design must handle (hot keys, thundering herd, fan-out cost, double booking).
 7. Scaling ladder: what changes from about 1,000 to 1,000,000 to 100,000,000 users.
 
-Building blocks are `kind: "pattern"` nodes in the shared catalog, so they appear in the concept index and open the same 7-section modal: rate limiting (token bucket, sliding window), idempotency keys, sharding and partitioning, consistent hashing, replication (leader-follower, quorum), cache stampede, hot keys, transactional outbox, saga, CQRS, CAP and PACELC, fan-out on write vs fan-out on read, presigned direct-to-S3 uploads, backpressure.
+Building blocks are `kind: "pattern"` nodes in the shared catalog, so they appear in the concept index and open the same 7-section modal: rate limiting (token bucket, sliding window), idempotency keys, sharding and partitioning, consistent hashing, replication (leader-follower, quorum), cache stampede, hot keys, transactional outbox, saga, CQRS, CAP and PACELC, fan-out on write vs fan-out on read, presigned direct-to-S3 uploads, backpressure, retries with backoff and jitter, bulkhead, leader election and consensus (Raft), quorum reads and writes (R + W > N), event sourcing, change data capture, Bloom filter, geospatial indexing (geohash, S2, H3), and distributed locks with fencing tokens. The Infrastructure circuit breaker also appears in the grid (`alsoBlock: true`).
 
 Interactive widgets on this tab:
 - Consistent hashing ring: add or remove a node and watch only the neighboring keys move, compared with modulo hashing moving most keys.
 - Token bucket: a request stream against a refilling bucket, with a burst slider, showing which requests get 429.
 - Fan-out on write vs read: one post reaching followers' feeds, with a celebrity toggle that shows why hybrids exist.
 - Idempotency: a retried payment with and without an idempotency key, showing one charge vs two.
+- Consistency vs availability: three replicas (two in one Region, one in another), W and R sliders, presets and a partition switch; shows CP refusal (503), AP stale reads, and the latency cost of cross-Region quorums (PACELC).
+- Circuit breaker: 40 calls against a dependency that is down for 18 s, with and without a breaker; time spent waiting on timeouts vs calls failed fast, and half-open recovery.
+- Retries: 1,000 clients retrying immediately, with exponential backoff, or with backoff plus full jitter against a recovering service that loses throughput when overloaded.
+- Kafka partitions and consumer groups: keys hashed onto partitions, idle consumers beyond the partition count, keys remapped when partitions are added, and a second independent consumer group.
+- Bloom filter: a 32-bit filter with 3 hashes; add and check names, see "definitely not" vs "probably yes" and real false positives as it fills.
+- Leader election: five servers with majority votes; stop the leader or a follower, or split the network 2 | 3.
+- Backpressure: producers faster than consumers, an unbounded queue vs a bounded one that rejects with 429.
+All simulations are deterministic pure functions (`App.capOutcome`, `App.breakerSim`, `App.retrySim`, `App.kafkaAssign`, `App.bloomBits`, `App.raftStep`, `App.backpressureSim`) and draw static results, so Motion off changes nothing.
 
 ## Frontend tab scope
 

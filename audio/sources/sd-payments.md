@@ -73,6 +73,7 @@ Money needs ACID transactions and constraints, so Aurora PostgreSQL stores payme
 - **Transactional outbox:** State change and 'payment succeeded' event are written in one transaction, so a crash can never leave one without the other.
 - **Replication (leader-follower, quorum):** A synchronous multi-AZ storage layer means an acknowledged ledger write survives losing a node.
 - **CAP and PACELC:** For money you choose consistency over availability in a partition: a request may fail and be retried, but the ledger must never disagree with itself.
+- **Retries with backoff, jitter and timeouts:** Provider calls time out; retries with backoff and jitter, always with the same idempotency key, recover without a retry storm or a double charge.
 
 ### Key trade-offs
 - **Synchronous provider call vs Asynchronous with webhook.** Pick Synchronous provider call: For simple flows where the caller can wait a few seconds for the result. Pick Asynchronous with webhook: When provider latency varies or 3-D Secure may need user action; return 'pending' and finish on the webhook.

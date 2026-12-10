@@ -43,6 +43,7 @@ js/catalog/content/*.js          one file per content agent
 | `none` | boolean | optional. A "no X" picker option (no cache, no pooler, direct-to-service): never drawn as a chip, still has a modal. |
 | `appliesWhen` | Condition | optional. When it does not match, the chip is hidden and the modal explains which pick makes it apply. |
 | `option` | `{ summary, pros[], cons[], bestFor }` | **required when the node is an option of a `cards` picker** **(checked)**. pros/cons: 2–4 short items each. |
+| `alsoBlock` | boolean | optional, `kind: "pattern"` only. Also list this node in the System design building-block grid and allow questions to cite it (e.g. the infra `circuit-breaker`). **(checked)** |
 | `extras` | object | optional widget data; shapes in §7 |
 | `review` | string[] | optional: claims you are not sure are correct today. Shown with a ⚑ flag in the modal. Prefer flagging over guessing. |
 
@@ -222,7 +223,7 @@ The layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.j
 | `user-token-auth`, `service-auth` | `examples: [{ title, format: "code", lang, value }]` |
 | `vpc` | `cidr: "10.0.0.0/16", blocks: [{ cidr: "10.0.0.0/24", tier: "public"\|"private-app"\|"private-data", az: "a"\|"b" }]` |
 | compute options | `throughput: { unit, min, max, default, inFlightPerUnit, latencyMs, formula, assumptions: [] }` – rps = units × inFlightPerUnit ÷ (latencyMs / 1000) |
-| queue options, `dlq` | `retry: { maxAttempts, visibilityTimeoutS, label }` – how failures reach the dead-letter queue for this service |
+| queue options, `dlq` | `retry: { maxAttempts, visibilityTimeoutS (null for Kafka), label }` – how failures reach the dead-letter queue for this service |
 | cache options, `cache-aside` | `flow: { hit, miss, set }` – one-line labels |
 | db options | `ha: { "ha-single-az": text, "ha-multi-az": text, "ha-multi-region": text }` – HA widget text per engine |
 | `dataloader` | `demo: { query, withoutCalls: [..], withCall }` |
@@ -232,6 +233,10 @@ The layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.j
 | `ver-changesets` | `calc: { packages: [{ name, version: "x.y.z" }], changes: [{ id, pkg, bump: "patch"\|"minor"\|"major", summary }] }` |
 | deploy strategies (`deploy-rolling`, `-bluegreen`, `-canary`) | `rollout: { label, steps: [pct rising to 100], detectStep, rollbackSteps, note }` – illustrative; one step = 5 minutes |
 | `flag-rollout` | `targeting: { users: [{ id, name, staff, country, plan, bucket: 0-99 }], countries: [..] }` |
+| IP version options (`ip-ipv4`, `ip-dual-stack`) | `address: { cidr, subnetPrefix, reserved?, note? }` – IPv6 examples use the 2001:db8::/32 documentation prefix |
+| `network-firewall` | `layers: { firewalls: [{ node, sees, stateful, matches }], threats: [{ id, label, verdicts: { [firewallNode]: ["stop"\|"partial"\|"no", why] } }] }` – every threat has at least one `stop`; drives the "Which firewall stops what?" widget |
+| `bastion-ssm` | `access: { criteria: [[key, label]], options: [{ id, label, path, verdict: "bad"\|"ok"\|"good", [key]: text }] }` – drives the production-access widget |
+| `msk` | `kafka: { partitions, keys: [..] }` – keys hashed onto partitions in the Kafka widget (at least as many keys as partitions) |
 | `core-web-vitals` | `crp: { baseline: { lcp, inp, cls }, thresholds: { lcp: [good, poor], inp: [good, poor], cls: [good, poor] }, factors: [{ id, label, stage, delta: { lcp, inp, cls }, explain }] }` – factor ids `render-blocking-js`, `unoptimized-images`, `heavy-hydration`; `stage` is the engine node id where the pipeline stalls |
 
 ---

@@ -29,7 +29,7 @@ An animated request flow through a modern AWS architecture, laid out top to bott
 - **See the status codes.** Each hop shows the HTTP codes it produces: 403/429 at WAF, 304 at CloudFront, 502/504 at the load balancer, and so on.
 - **Run scenarios.** Normal request, CloudFront cache hit, app cache hit, blocked by WAF, or an async failure that lands in the dead-letter queue.
 - **Switch pieces off.** Turn WAF or CloudFront off to see the flow reroute, and read rule notes that explain the consequence.
-- **Use the widgets.** Real-time patterns (polling, SSE, WebSocket), a decoded JWT, a VPC address plan, the DataLoader N+1 problem, a throughput slider, DLQ retries, cache-aside and HA failover.
+- **Use the widgets.** Real-time patterns (polling, SSE, WebSocket), a decoded JWT, a VPC address plan, the DataLoader N+1 problem, a throughput slider, DLQ retries, cache-aside, HA failover, IPv4 vs IPv6 addresses, which firewall stops which attack, and how engineers reach production (bastion, VPN, Session Manager, zero trust such as Zscaler).
 
 ![Every node opens a seven-section explainer: plain English, why it exists, analogy, connections, config example, gotchas and the GCP equivalent](docs/screenshots/node-modal.png)
 
@@ -41,7 +41,7 @@ Each card covers requirements, a back-of-envelope estimate with its formula, a r
 
 ![A system design card expanded: requirements, estimate, recommended stack and building blocks](docs/screenshots/system-design.png)
 
-Fourteen building blocks (consistent hashing, sagas, CQRS, the transactional outbox and more) open the same explainer. Four widgets let you try the mechanisms yourself:
+Twenty-four building blocks (consistent hashing, sagas, CQRS, circuit breakers, retries with jitter, quorums, Raft leader election, Bloom filters, geospatial indexes, fencing tokens and more) open the same explainer. Eleven widgets let you try the mechanisms yourself: consistent hashing, token bucket, fan-out, idempotency keys, consistency vs availability under a partition, circuit breaker, retry storms vs jitter, Kafka partitions and consumer groups, Bloom filter, leader election and backpressure.
 
 ![Consistent hashing ring, token bucket rate limiter, fan-out on write vs read, and idempotency keys](docs/screenshots/system-design-widgets.png)
 
@@ -91,7 +91,7 @@ The layout reflows down to 390 px with no horizontal scrolling.
 
 ## Highlights
 
-- **Data-driven catalog.** 197 nodes, 12 questions with architecture diagrams, 23 pickers, 44 cross-layer rules and 6 flows across four tabs, all in `window.CATALOG`. The UI holds no content of its own.
+- **Data-driven catalog.** 221 nodes, 12 questions with architecture diagrams, 24 pickers, 48 cross-layer rules and 6 flows across four tabs, all in `window.CATALOG`. The UI holds no content of its own.
 - **Route planner.** One function turns the current picks and toggles into an ordered route. It skips nodes that are off, not on the path, or excluded by a condition (for example, Lambda bypasses the private-subnet NACL).
 - **Personas.** The same engine routes four very different visitors through the Frontend tab, each with its own turnaround behavior.
 - **Parallel lanes.** The flow animator handles forks and convergence as well as linear request/response lanes.

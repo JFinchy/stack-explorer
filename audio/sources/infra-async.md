@@ -8,12 +8,13 @@
 
 Work that does not need to finish before the user gets an answer goes onto a queue or event bus.
 
-**Choice on the page: Messaging.** Options: Amazon SQS, Amazon SNS, Amazon EventBridge, Amazon Kinesis Data Streams.
+**Choice on the page: Messaging.** Options: Amazon SQS, Amazon SNS, Amazon EventBridge, Amazon Kinesis Data Streams, Amazon MSK (Apache Kafka).
 
 **Interactive widget: Retries ending in the dead-letter queue.** A message that keeps failing is moved aside instead of blocking the queue forever.
 
 **Warnings the page shows for some combinations:**
 - Kinesis keeps order per shard and lets many consumers re-read the stream, but one bad record can block its shard until it is retried, skipped or expires.
+- Kafka keeps events after they are read. Pick the event key carefully (it decides ordering and partition load) and choose enough partitions up front: adding them later remaps keys.
 - SNS pushes each message to every subscriber and keeps nothing. Put an SQS queue behind each subscriber if consumers can be slow or offline.
 
 ### Amazon SQS (SQS)
@@ -151,3 +152,33 @@ A holding queue for messages that failed too many times. Instead of retrying a b
 - A standard queue needs a standard DLQ and a FIFO queue needs a FIFO DLQ. A mismatch fails at configuration time.
 
 **On Google Cloud:** Pub/Sub dead-letter topic. A Pub/Sub subscription can forward undeliverable messages to a dead-letter topic after a set number of delivery attempts, the same idea as an SQS redrive policy.
+
+### Amazon MSK (Apache Kafka) (MSK (Kafka))
+
+A managed Apache Kafka cluster: an append-only log of events split into partitions. Producers write events, and any number of consumer groups read them at their own pace, as often as they like.
+
+**Why it exists:** Kafka is the most widely used event streaming platform. Unlike a queue, reading does not delete: events stay for the retention period, so new services can replay history, and each consumer group keeps its own position. Ordering is guaranteed within a partition, chosen by the event key.
+
+**Analogy:** A newspaper archive: every edition is kept on the shelf, and each reader keeps a bookmark at their own page.
+
+**As a choice:** A replayable, partitioned event log with independent consumer groups.
+
+Pros:
+- Replay history for new consumers
+- Many groups read the same events
+- Huge ecosystem (Connect, Streams, schema registry)
+
+Cons:
+- Partitions and brokers to size
+- No built-in dead-letter queue
+- More to operate than SQS or Kinesis
+
+**Best for:** Event-driven platforms where many teams consume the same events, change data capture, and streaming pipelines.
+
+**Gotchas:**
+- Parallelism is capped by partitions: a group with more consumers than partitions leaves the extras idle. Adding partitions later remaps keys, which breaks per-key ordering for a while.
+- There is no built-in dead-letter queue. A poison event blocks its partition until your consumer skips it to a retry or dead-letter topic you build (Lambda can use an on-failure destination).
+- With acks=1 or min.insync.replicas=1, a broker failure can lose acknowledged events; producers see NotEnoughReplicasException when too few replicas are in sync under the safer settings.
+- Consumer lag is the metric to watch: a growing lag means consumers are falling behind and will lose events when retention expires.
+
+**On Google Cloud:** Google Cloud Managed Service for Apache Kafka. A managed Kafka service; Pub/Sub is the serverless alternative without partitions to manage.

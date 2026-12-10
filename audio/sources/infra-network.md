@@ -8,9 +8,17 @@
 
 Your private network in AWS. Everything below this line lives inside it, split into public and private subnets.
 
+**Choice on the page: IP addressing.** Options: IPv4 only, Dual-stack (IPv4 and IPv6).
+
 **Interactive widget: VPC address plan.** The VPC's address range split into /24 blocks of 256 addresses.
 
+**Interactive widget: IPv4 vs IPv6 addresses.** An address is a network part and a host part. Move the prefix to see how many addresses a block holds in each version.
+
 **Interactive widget: Subnets across two Availability Zones.** Each tier exists in two separate data centers, so losing one keeps the app up.
+
+**Warnings the page shows for some combinations:**
+- Every public IPv4 address on AWS is billed by the hour, including the ones behind load balancers and NAT Gateways. Dual-stack lets IPv6 traffic skip NAT entirely.
+- Every security group and NACL rule now needs an IPv6 twin (::/0 next to 0.0.0.0/0). A public-subnet resource with an IPv6 address is reachable from the internet unless a rule blocks it.
 
 ### Network ACL (private app subnets) (NACL private)
 
@@ -158,3 +166,76 @@ A firewall around your database and cache. It accepts connections on the databas
 - Never open 5432 or 6379 to 0.0.0.0/0. Keep the database and cache in private subnets with no public IP.
 
 **On Google Cloud:** VPC firewall rules, data tier (with private IP). Cloud SQL and Memorystore use private IP inside your VPC; access control is a firewall rule on the VPC network plus IAM, not a security group on the database.
+
+### IPv4 only
+
+Every device gets a 32-bit address such as 10.0.1.25. There are only about 4.3 billion of them, so your servers use private addresses and share a few public ones through NAT.
+
+**Why it exists:** IPv4 is what the internet was built on and what every client and library supports. Because public IPv4 addresses ran out years ago, private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) plus network address translation became the default way to put many servers behind few addresses.
+
+**Analogy:** An office with one public phone number and internal extensions: outside callers reach the switchboard, and staff call out through it.
+
+**As a choice:** Private IPv4 inside, NAT Gateway for outbound, a few public IPv4 addresses on the edge.
+
+Pros:
+- Works with every client and tool
+- Familiar to every engineer
+- Private addresses hide servers by default
+
+Cons:
+- Public IPv4 addresses cost money
+- NAT Gateway hourly and per-GB charges
+- Overlapping ranges block network connections later
+
+**Best for:** Most workloads today, especially when every dependency must work without changes.
+
+**Gotchas:**
+- Every public IPv4 address on AWS is billed (about $0.005 per hour) since February 2024, including load balancer and NAT addresses. Count them before they become a line item.
+- Overlapping ranges cannot be connected: two VPCs or an office network that both use 10.0.0.0/16 cannot peer or share a VPN route. Plan ranges per account and region up front.
+- A subnet that runs out of addresses fails new tasks or pods with InsufficientFreeAddressesInSubnet (or pods stuck pending on EKS). Size subnets for peak scale, not today.
+
+**On Google Cloud:** IPv4 VPC subnets with Cloud NAT. Google Cloud VPCs are global with regional subnets; private IPv4 and Cloud NAT work the same way, and external IPv4 addresses are also billed.
+
+### Dual-stack (IPv4 and IPv6) (Dual-stack)
+
+Each resource gets an IPv4 address and an IPv6 address. IPv6 addresses are 128 bits, such as 2001:db8:1234:1a00::25, so there are enough for every device to have a globally unique one.
+
+**Why it exists:** IPv6 removes the shortage that forced NAT: there is no need to share addresses, and AWS assigns a /56 block per VPC and /64 per subnet. Running both side by side lets IPv6-capable clients use it while older ones keep using IPv4.
+
+**Analogy:** Every desk gets its own direct line, while the old switchboard keeps working for callers who only know the main number.
+
+**As a choice:** Every resource has both address families; IPv6 needs no NAT.
+
+Pros:
+- No shortage, no NAT for IPv6
+- Fewer billed public IPv4 addresses
+- Unique addresses make ranges easy to connect
+
+Cons:
+- Every firewall rule exists twice
+- Some dependencies are still IPv4 only
+- Engineers know it less well
+
+**Best for:** New VPCs, large container or IoT fleets, and anyone trimming public IPv4 and NAT costs.
+
+**Gotchas:**
+- Security groups and NACLs treat IPv6 separately: a rule for 0.0.0.0/0 says nothing about ::/0. Forget the IPv6 rule and connections time out over IPv6 while IPv4 works, which looks like a flaky client.
+- An IPv6 address in a public subnet is reachable from the internet unless a security group blocks it; there is no NAT hiding it. Private subnets route ::/0 to an egress-only internet gateway instead.
+- Some services and libraries are still IPv4 only. IPv6-only subnets need DNS64 and NAT64 on the NAT Gateway to reach them, or calls fail with "network unreachable".
+
+**On Google Cloud:** Dual-stack subnets (internal or external IPv6). Google Cloud subnets can be dual-stack with internal (ULA) IPv6 that never reaches the internet, or external IPv6 that is globally reachable through firewall rules.
+
+### Egress-only internet gateway (Egress-only GW)
+
+The IPv6 version of a NAT Gateway: servers in private subnets can start IPv6 connections to the internet, and replies come back, but nothing on the internet can start a connection to them.
+
+**Why it exists:** IPv6 addresses are globally unique, so there is no translation to hide behind. An egress-only gateway keeps the one-way rule of a private subnet by tracking connections, like a stateful firewall, without translating addresses.
+
+**Analogy:** A one-way door with a latch: staff can step out and come back in, but it has no handle on the outside.
+
+**Gotchas:**
+- It handles IPv6 only. IPv4 traffic from the same subnet still needs the NAT Gateway, so dual-stack private subnets keep both routes.
+- It has no hourly charge (you pay data transfer), unlike a NAT Gateway, which is one reason to move heavy outbound traffic to IPv6.
+- A missing ::/0 route makes IPv6 calls fail with connection timeouts while IPv4 works; clients that prefer IPv6 then wait for a fallback (Happy Eyeballs) and feel slow.
+
+**On Google Cloud:** No direct equivalent. Use internal (ULA) IPv6 that never reaches the internet, or external IPv6 with firewall rules that deny inbound connections.

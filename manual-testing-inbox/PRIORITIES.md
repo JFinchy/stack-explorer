@@ -14,6 +14,7 @@
 - [ ] Frontend tab widgets - see `frontend-widgets.md`
 - [ ] Delivery tab: change flow, scenarios and widgets - see `delivery-tab.md`
 - [ ] System design architecture diagrams - see `sd-architecture-diagrams.md`
+- [ ] Mechanism widgets, private access, firewalls, IPv6 and Kafka - see `mechanisms-private-access.md`
 
 ## Minor
 

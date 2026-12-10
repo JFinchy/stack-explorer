@@ -72,6 +72,7 @@ Driver locations are hot, short-lived data, so the latest position per driver go
 - **Backpressure:** Location streams are bursty; Kinesis buffers history writes so slow analytics never slows matching.
 - **Saga:** A trip spans matching, driver acceptance, dispatch and payment; compensating steps release the driver and cancel charges if one step fails.
 - **Idempotency keys:** A rider who taps 'request' twice on bad signal must get one trip, not two.
+- **Geospatial indexing (geohash, S2, H3):** Driver positions become geohash or H3 cells, so "drivers within 2 km" reads a handful of cells instead of scanning every driver.
 
 ### Key trade-offs
 - **Geohash vs H3 hexagons.** Pick Geohash: When you want simple string prefixes that work in any key-value store. Pick H3 hexagons: When equal-distance neighbors matter: hexagon cells have uniform neighbor distance and avoid geohash's edge effects.

@@ -107,7 +107,7 @@
     },
 
     "circuit-breaker": {
-      id: "circuit-breaker", tab: "infra", layer: "compute", kind: "pattern",
+      id: "circuit-breaker", tab: "infra", layer: "compute", kind: "pattern", alsoBlock: true,
       name: "Circuit breaker", short: "Breaker", icon: "🔌",
       plainEnglish: "A safety switch in your code around calls to another service. After too many failures it stops calling for a while and fails fast, then lets a few test calls through to see if the service has recovered.",
       whyItExists: "When a dependency is slow or down, waiting on every call ties up threads and connections until your own service falls over too. Failing fast keeps your service healthy and gives the dependency room to recover.",

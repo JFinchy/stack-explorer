@@ -168,7 +168,7 @@
   }
 
   App.renderSD = function (panel) {
-    var blocks = Object.keys(C.nodes).filter(function (id) { return C.nodes[id].layer === "building-blocks"; });
+    var blocks = Object.keys(C.nodes).filter(function (id) { return C.nodes[id].layer === "building-blocks" || C.nodes[id].alsoBlock; });
     var qs = ORDER.filter(function (id) { return C.questions[id]; }).concat(Object.keys(C.questions).filter(function (id) { return ORDER.indexOf(id) === -1; }));
     App.preservingFocus(function () {
       panel.innerHTML = "";
@@ -188,7 +188,7 @@
               h("span.chip-icon", { "aria-hidden": "true" }, n.icon), h("span.chip-text", null, h("span.chip-name", null, n.name)));
           }))),
         h("section", { "aria-labelledby": "sd-w-title" }, h("h2#sd-w-title", { style: { marginBottom: "8px" } }, "Try the mechanisms"),
-          h("div.sd-widgets", null, ["hash-ring", "token-bucket", "fan-out", "idempotency"].map(function (wid) {
+          h("div.sd-widgets", null, Object.keys(C.widgets).filter(function (wid) { return C.widgets[wid].tab === "system-design" && App.widgets[wid]; }).map(function (wid) {
             var w = C.widgets[wid];
             var body = h("div.widget-body", null, h("p.widget-intro", null, w.intro));
             var det = h("details.widget", { open: true, "data-widget": wid }, h("summary", { "data-focus-key": "widget:" + wid }, w.title), body);

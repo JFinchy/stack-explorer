@@ -239,6 +239,32 @@ if (has("vpc")) {
   const v = ex("vpc");
   ok(str(v.cidr) && arr(v.blocks) && v.blocks.length >= 4 && v.blocks.every((b) => /^10\.\d+\.\d+\.0\/24$/.test(b.cidr) && ["public", "private-app", "private-data"].includes(b.tier) && ["a", "b"].includes(b.az)), "node vpc: extras.cidr/blocks invalid");
 }
+for (const id of C.pickers["ip-version"]?.options || []) if (has(id)) {
+  const a = ex(id).address;
+  ok(a && str(a.cidr) && typeof a.subnetPrefix === "number", `node ${id}: extras.address {cidr, subnetPrefix} missing`);
+  if (a && /:/.test(a.cidr)) ok(/^2001:db8:/i.test(a.cidr), `node ${id}: IPv6 examples must use the 2001:db8::/32 documentation prefix`);
+}
+if (has("network-firewall")) {
+  const L = ex("network-firewall").layers;
+  if (ok(L && arr(L.firewalls) && arr(L.threats) && L.threats.length >= 4, "node network-firewall: extras.layers {firewalls[], threats[4+]} missing")) {
+    const fw = L.firewalls.map((f) => f.node);
+    L.firewalls.forEach((f) => { ok(has(f.node), `firewall-layers: unknown node "${f.node}"`); ok(str(f.sees) && str(f.matches), `firewall-layers ${f.node}: sees/matches missing`); });
+    L.threats.forEach((t) => {
+      ok(str(t.id) && str(t.label) && t.verdicts && Object.keys(t.verdicts).length >= 2, `firewall-layers threat ${t.id}: needs id, label, 2+ verdicts`);
+      Object.entries(t.verdicts || {}).forEach(([k, v]) => ok(fw.includes(k) && arr(v) && ["stop", "partial", "no"].includes(v[0]) && str(v[1]), `firewall-layers threat ${t.id}: bad verdict for "${k}"`));
+      ok(Object.values(t.verdicts || {}).some((v) => v[0] === "stop"), `firewall-layers threat ${t.id}: something must stop it`);
+    });
+  }
+}
+if (has("bastion-ssm")) {
+  const A = ex("bastion-ssm").access;
+  if (ok(A && arr(A.criteria) && arr(A.options) && A.options.length >= 3, "node bastion-ssm: extras.access {criteria[], options[3+]} missing"))
+    A.options.forEach((o) => ok(str(o.id) && str(o.label) && str(o.path) && ["bad", "ok", "good"].includes(o.verdict) && A.criteria.every((c) => str(o[c[0]])), `prod-access option ${o.id}: incomplete`));
+}
+if (has("msk")) {
+  const k = ex("msk").kafka;
+  ok(k && Number.isInteger(k.partitions) && k.partitions >= 2 && arr(k.keys) && k.keys.length >= k.partitions, "node msk: extras.kafka {partitions, keys[] ≥ partitions} missing");
+}
 if (has("dataloader")) {
   const d = ex("dataloader").demo;
   ok(d && str(d.query) && arr(d.withoutCalls) && d.withoutCalls.length >= 3 && str(d.withCall), "node dataloader: extras.demo {query, withoutCalls[], withCall} missing");
@@ -360,7 +386,7 @@ for (const [id, q] of Object.entries(C.questions)) {
   }
   if (ok(arr(q.blocks) && q.blocks.length >= 3 && q.blocks.length <= 6, `${w}: needs 3-6 building blocks`)) {
     for (const b of q.blocks) {
-      if (nodeExists(b.id, `${w} blocks`) && C.nodes[b.id]) ok(C.nodes[b.id].layer === "building-blocks" && C.nodes[b.id].kind === "pattern", `${w}: block "${b.id}" is not a building-block pattern`);
+      if (nodeExists(b.id, `${w} blocks`) && C.nodes[b.id]) ok((C.nodes[b.id].layer === "building-blocks" || C.nodes[b.id].alsoBlock) && C.nodes[b.id].kind === "pattern", `${w}: block "${b.id}" is not a building-block pattern`);
       ok(str(b.why), `${w}: block ${b.id} needs why`);
     }
   }
