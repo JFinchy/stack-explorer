@@ -77,7 +77,7 @@ How a change reaches production: commit, branch and pull request, CI, versioning
 
 Each System design question now opens with an architecture diagram you step through, with numbered arrows that light up in order and a matching text list.
 
-![Chat question: step 3 of 7 lit on the architecture diagram](docs/screenshots/system-design-diagram.png)
+![Chat question: step 5 of 7 lit on the architecture diagram](docs/screenshots/system-design-diagram.png)
 
 Every tab, band and question has a **🎧 Listen** button for a NotebookLM audio overview. The source pack for each audio is generated from the catalog (`node tools/audio-sources.mjs`); see [`audio/README.md`](audio/README.md) to add your own.
 

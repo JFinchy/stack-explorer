@@ -52,19 +52,19 @@ Non-functional:
 Producers are internal services, so API Gateway with Lambda gives an authenticated intake with no servers to run. SNS fans a request out to one SQS queue per channel (push, email, SMS), so each channel has its own retry policy, rate limit and dead-letter queue, and a slow SMS provider never blocks push. Lambda workers scale with queue depth, and DynamoDB holds preferences, dedupe keys with a TTL, and the delivery log, with global tables for Regional resilience.
 
 ### Architecture flow: Send a notification
-1. Partner system → API Gateway: POST /notify with an Idempotency-Key
-2. API Gateway → Intake Lambda: Validated and throttled per partner
-3. Intake Lambda → Prefs + dedupe: Seen this key before? Check the user's channels and quiet hours
+1. Producer service → API Gateway: POST /notify with a notification id
+2. API Gateway → Intake Lambda: Authenticated and throttled per producer
+3. Intake Lambda → Prefs + dedupe: Conditional write of the notification id makes a retry a no-op; read the user's channels and quiet hours
 4. Intake Lambda → SNS topic: Publish once, tagged with the channels to use
-5. SNS topic → Email worker: Subscription filter: email
-6. SNS topic → Push worker: Subscription filter: push
-7. Intake Lambda → Partner system: 202 Accepted with a notification id
+5. SNS topic → Email queue+worker: A subscription filter delivers it to the email queue
+6. SNS topic → Push queue+worker: …and to the push queue. Each queue has its own retries, rate limit and dead-letter queue
+7. Intake Lambda → Producer service: 202 Accepted with the notification id
 
-### Architecture flow: A provider is down
-1. SNS topic → SMS worker: Deliver an SMS
-2. SMS worker → Dead-letter queue: The SMS provider keeps failing: retries with backoff, then the message is dead-lettered
-3. Dead-letter queue → Intake Lambda: After the provider recovers, the dead letters are redriven
-4. Intake Lambda → Prefs + dedupe: The idempotency record stops anyone getting the message twice
+### Architecture flow: The SMS provider is down
+1. SNS topic → SMS queue+worker: The SMS copy lands in the SMS queue; email and push are unaffected
+2. SMS queue+worker → SMS dead letters: The provider keeps failing: after the maximum receives, the message moves to the SMS dead-letter queue
+3. SMS dead letters → SMS queue+worker: After the provider recovers, redrive the dead letters back into the SMS queue
+4. SMS queue+worker → Prefs + dedupe: A per-channel delivery record (id + sms) stops a second text if an earlier attempt did get through
 
 ### Building blocks used
 - **Fan-out on write vs on read:** One event becomes up to three channel messages, and a campaign becomes millions; topics and per-channel queues separate those paths.

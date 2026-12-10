@@ -10,7 +10,7 @@ Measured and enforced across the whole pipeline.
 
 ### DORA metrics (DORA)
 
-Measures of delivery performance from the DORA research programme: how often you deploy, how long a change takes to reach production, how often deploys fail and how fast you recover.
+Measures of delivery performance from the DORA research programme: how often you deploy, how long a change takes to reach production, how fast you recover, how often deploys fail, and (added in 2024) how many deploys are unplanned fixes.
 
 **Why it exists:** Speed and stability are often treated as a trade-off. DORA's research found that strong teams are good at both, and these measures show where your pipeline is slow or fragile.
 
@@ -48,7 +48,7 @@ Instead of storing cloud keys in CI, each job gets a short-lived token proving w
 
 **Gotchas:**
 - A trust policy that only checks the organisation lets any repository in it assume the role. Pin the repository and branch or environment in sub.
-- The job needs permissions: id-token: write, or the token request fails with 403.
+- The job needs permissions: id-token: write, or it fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL env variable".
 - Not every tool supports it yet; for those, keep stored secrets few, scoped and rotated.
 
 **Standard or tool:** OpenID Connect; platform features (GitHub Actions, GitLab CI ID tokens, AWS, Google Cloud workload identity federation). Supported by the major CI systems and clouds.

@@ -11,7 +11,7 @@ The fourth tab animates a code change through review, parallel CI lanes, version
 
 1. Open `index.html#delivery` with Motion on. Watch one full cycle with "New feature", then "Hotfix", then "Dependency update (bot)".
 2. In the CI band, confirm the two lanes (Lint → Unit tests, Dependency scan → Secret scan) pulse at the same time and meet at "Build the artifact".
-3. Switch Scenario through each option: "Review requests changes", "A unit test fails in CI", "Canary metrics breach: rollback", "Kill switch". Watch where the pulse turns back and read the red/green label.
+3. Switch Scenario through each option: "Review requests changes", "A unit test fails in CI", "Bad version: automatic rollback", "Feature misbehaves: flag turned off". Watch where the pulse turns back and read the red/green label.
 4. Change Branching strategy to GitFlow and Change to Hotfix: the route should branch from main (hotfix variant) and a GitFlow + continuous delivery warning appears.
 5. Turn "Feature flags" off: the flag stop disappears and the "deploying = releasing" note appears.
 6. Widgets: press "Use this" on Trunk-based; tick changesets and check the version table; switch the rollout simulator to "Ship a bad version"; drag the flag percentage slider and press the kill switch.

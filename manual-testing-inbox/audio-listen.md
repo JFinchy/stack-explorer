@@ -5,7 +5,7 @@ Files changed: `js/app/audio.js`, `js/app/diagram.js`, `js/app/sd.js`, `tools/au
 
 ## What to verify
 
-44 Listen buttons play NotebookLM audio from `audio/`. Automated tests confirmed a missing file shows a message and a present `.wav` plays (in a headless browser, muted). A human needs to hear real audio and try it in Safari.
+44 Listen buttons play NotebookLM audio from `audio/`. The `audio` group in `tests/run-browser.mjs` clicks for real in Chrome: a missing file shows the message, a generated `.wav` plays (muted), playback survives a re-render, and switching tabs pauses it. A human still needs to hear real NotebookLM audio and try Safari and Firefox.
 
 ## Steps
 

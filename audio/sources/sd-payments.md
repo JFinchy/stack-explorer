@@ -52,18 +52,19 @@ Money needs ACID transactions and constraints, so Aurora PostgreSQL stores payme
 
 ### Architecture flow: Charge a card
 1. Merchant → Payments API: POST /charges with Idempotency-Key 7f3c
-2. Payments API → Ledger (Aurora): Insert the payment as pending; the key is unique
-3. Payments API → Card network: Ask the card network to authorise the charge
-4. Payments API → Outbox table: One transaction: ledger entries plus an outbox row
-5. Outbox table → Outbox relay: The relay reads new outbox rows
-6. Outbox relay → SQS events: Publish PaymentSucceeded for other services
-7. Payments API → Merchant: 201 Created: payment succeeded
+2. Payments API → Ledger (Aurora): One transaction: payment row (pending), the unique key, and an outbox row
+3. Payments API → Merchant: 202 Accepted: payment pending
+4. Outbox table → Outbox relay: The relay reads new outbox rows
+5. Outbox relay → SQS commands: Publish a ChargeRequested command
+6. SQS commands → Payment worker: A payment worker picks it up
+7. Payment worker → Card provider: Authorise the card with the provider, passing the same idempotency key
+8. Payment worker → Ledger (Aurora): One transaction: status succeeded, double-entry ledger lines, and an outbox row for the merchant's webhook
 
 ### Architecture flow: Retry and reconcile
 1. Merchant → Payments API: The response timed out, so the merchant retries with the same key
 2. Payments API → Ledger (Aurora): Key found: return the stored result
-3. Payments API → Merchant: The same 201 again; the card is charged once
-4. Reconciliation → Card network: Nightly: download the settlement file
+3. Payments API → Merchant: The same response again; still one payment
+4. Reconciliation → Card provider: Nightly: download the provider's settlement file
 5. Reconciliation → Ledger (Aurora): Match every settled line with a ledger entry and flag differences
 
 ### Building blocks used

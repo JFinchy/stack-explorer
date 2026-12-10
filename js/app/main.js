@@ -31,6 +31,7 @@
   App.switchTab = function (id, opts) {
     opts = opts || {};
     var prev = App.state.tab;
+    if (prev !== id && App.pauseAudio) App.pauseAudio();
     App.state.tab = id;
     var t = C.tabs.filter(function (x) { return x.id === id; })[0];
     var want = t && t.hash ? "#" + t.hash : "";

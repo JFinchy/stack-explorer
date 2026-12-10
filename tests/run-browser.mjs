@@ -79,6 +79,33 @@ async function main() {
     check("keyboard: arrow keys move between tabs and update the hash", evalJs("location.hash") === "#system-design");
   }
 
+  // 3b. Listen buttons with real clicks (a scripted click is not a user gesture, so play() would be refused)
+  if (!GROUPS.length || GROUPS.includes("audio")) {
+    const wav = path.join(ROOT, "audio", "tab-delivery.wav");   // git-ignored; removed again below
+    const made = !fs.existsSync(wav);
+    if (made) {
+      const rate = 8000, n = rate * 20, buf = Buffer.alloc(44 + n * 2);
+      buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVEfmt ", 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+      buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+      for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(2000 * Math.sin(i / 8)), 44 + i * 2);
+      fs.writeFileSync(wav, buf);
+    }
+    try {
+      await load("#delivery");
+      evalJs("App.views.delivery.pause(); true");
+      ab(["click", '[data-audio="dl-ci"]']); await sleep(1200);
+      check("audio: a missing file says so", /Audio not added yet \(audio\/dl-ci\.m4a\)/.test(evalJs("document.querySelector('[data-audio=\"dl-ci\"]').parentNode.textContent")));
+      ab(["click", '[data-audio="tab-delivery"]']); await sleep(1500);
+      evalJs("document.querySelectorAll('audio').forEach(function (a) { a.muted = true; }); true");
+      const st = evalJs("(function(){ var b=document.querySelector('[data-audio=\"tab-delivery\"]'), el=document.querySelector('[data-audio-el=\"tab-delivery\"]'); return b.getAttribute('data-state') + '|' + b.getAttribute('aria-label') + '|' + (!el.paused); })()");
+      check("audio: an existing file plays and the button says Pause", /^playing\|Pause: .*\|true$/.test(st), st);
+      evalJs("App.setPick('deploy-strategy', 'deploy-rolling'); true"); await sleep(400);
+      check("audio: playback survives a re-render of the tab", evalJs("!document.querySelector('[data-audio-el=\"tab-delivery\"]').paused && document.querySelector('[data-audio=\"tab-delivery\"]').getAttribute('data-state') === 'playing'") === true);
+      evalJs("App.switchTab('frontend'); true"); await sleep(300);
+      check("audio: switching tabs pauses it", evalJs("document.querySelector('[data-audio-el=\"tab-delivery\"]').paused") === true);
+    } finally { if (made) fs.rmSync(wav, { force: true }); }
+  }
+
   // 4. no horizontal overflow
   if (!GROUPS.length || GROUPS.includes("overflow")) {
     for (const w of [390, 768, 1024]) {

@@ -673,14 +673,18 @@
     eq(next("@acme/checkout"), "2.4.0", "minor bump");
     $('#panel-delivery [data-cs="c3"]').click();
     eq(next("@acme/checkout"), "2.4.0", "patch + minor is still one minor");
+    var csWhy = $('#panel-delivery [data-cs="why"]').textContent, csMd = $("#panel-delivery .cs-md").textContent;
+    ok(/@acme\/checkout has a minor and a patch: that makes one minor release, 2\.3\.0 → 2\.4\.0/.test(csWhy), "explanation built from the selection: " + csWhy);
+    ok(/## @acme\/checkout@2\.4\.0\n\n### Minor Changes\n\n- Add saved cards\n\n### Patch Changes\n\n- Round tax to two decimals/.test(csMd), "changelog groups notes by bump: " + csMd);
     $('#panel-delivery [data-cs="c4"]').click();
     eq(next("@acme/api-client"), "1.0.0", "major bump from 0.9.4");
-    var annVersions = announced();
     // rollout
     var bad = $('#panel-delivery [data-focus-key="rs:bad"]'); bad.focus(); bad.click();
     ok(/limits the damage/.test($('#panel-delivery [data-rollout="result"]').textContent), "bad version readout");
     ok(/Canary/.test($('#panel-delivery [data-rollout="result"]').textContent), "canary exposes the fewest");
     eq(document.activeElement.getAttribute("data-focus-key"), "rs:bad", "focus kept on the toggle");
+    var bars = $$('#panel-delivery [data-rollout="deploy-rolling"] [data-bar]');
+    ok(bars.length && bars.every(function (b) { return b.getAttribute("data-bar") === "bad"; }), "every bar still serving the bad version is red, rollback included");
     // flags
     var res = function () { return $('#panel-delivery [data-ft="result"]').textContent; };
     var before = +res().match(/^(\d+)/)[1];
@@ -689,8 +693,18 @@
     ok(after > before, "raising the percentage adds users: " + before + " → " + after);
     $('#panel-delivery [data-focus-key="ft:kill"]').click();
     ok(/^0 of/.test(res()), "kill switch: nobody");
-    $('#panel-delivery [data-focus-key="ft:kill"]').click();
-    return wait(120).then(function () { ok(/users see the new checkout/.test(announced()) || /Next versions/.test(annVersions), "widgets announce their changes"); });
+    return wait(120).then(function () {
+      ok(/Kill switch on: nobody sees the new checkout/.test(announced()), "kill switch announced: " + announced());
+      $('#panel-delivery [data-focus-key="ft:kill"]').click();
+    });
+  });
+
+  T("delivery", "a failing test inside the parallel jobs: route list says where it stopped", function () {
+    dlReset(); scenario("ci-fail");
+    var fwd = SE.srText(C, dl().plan).forward.join(" | ");
+    ok(/In parallel: .*Unit and integration tests.*The change is stopped inside these parallel jobs/.test(fwd), "stop explained: " + fwd);
+    ok(!/lanes meet/.test(fwd), "no 'lanes meet' sentence when the route stops inside them");
+    eq(dl().plan.ret[0].node, "pull-request", "feedback returns from the pull request");
   });
 
   T("delivery", "motion off: visible step list includes the parallel CI jobs", function () {
@@ -713,12 +727,37 @@
     eq($$(".sd-steps li", d).length, C.diagrams["q-url-shortener"].flows[0].steps.length, "step list length");
     $('[data-focus-key="diag-next:q-url-shortener"]', d).click();
     ok(/Step 2 of/.test($(".sd-step-count", d).textContent), "next advances");
-    eq($$(".sd-edge.current", d).length, 1, "one edge lit");
+    eq($$(".sd-edge.cur", d).length, 1, "one edge lit");
     eq($$(".sd-node.lit", d).length, 2, "both ends of the step lit");
     eq(document.activeElement.getAttribute("data-focus-key"), "diag-next:q-url-shortener", "focus stays on Next");
     $('[data-focus-key="diag-flow:q-url-shortener:follow"]', d).click();
     ok(/Step 1 of 6/.test($(".sd-step-count", d).textContent), "switching flow resets to step 1");
     return wait(120).then(function () { ok(/Follow a short link/.test(announced()), "flow announced: " + announced()); $("#q-url-shortener").open = false; });
+  });
+
+  T("sd-diagram", "focus survives the last step, Play turns into Stop, Play is hidden with motion off", function () {
+    reset(); App.switchTab("system-design");
+    var card = $("#q-chat"); card.open = true;
+    var d = $('[data-diagram="q-chat"]', card), next = $('[data-focus-key="diag-next:q-chat"]', d);
+    next.focus();
+    for (var i = 0; i < 10; i++) { next = $('[data-focus-key="diag-next:q-chat"]', d); if (!next.disabled) next.click(); }
+    ok(/Step 7 of 7/.test($(".sd-step-count", d).textContent), "reached the last step");
+    eq(document.activeElement.getAttribute("data-focus-key"), "diag-prev:q-chat", "focus moved to Previous when Next became disabled");
+    var play = $('[data-focus-key="diag-play:q-chat"]', d); play.focus(); play.click();
+    eq(play.getAttribute("aria-pressed"), "true", "Play pressed");
+    ok(/Stop/.test(play.textContent), "Play became Stop");
+    return wait(150).then(function () {
+      ok(/Step 1 of 7/.test(announced()), "playing announces each step: " + announced());
+      eq(document.activeElement, play, "focus stays on Stop while playing");
+      play.click();
+      ok(/Play all/.test(play.textContent) && play.getAttribute("aria-pressed") === "false", "Stop returns to Play");
+      if (App.state.motion) $("#motion-toggle").click();
+      return wait(150);
+    }).then(function () {
+      ok(!$('#panel-system-design [data-focus-key="diag-play:q-chat"]'), "no Play button with motion off");
+      ok($('#panel-system-design [data-focus-key="diag-next:q-chat"]'), "stepping still available");
+      $("#motion-toggle").click(); $("#q-chat").open = false;
+    });
   });
 
   T("sd-diagram", "Listen buttons exist for every tab, band and question", function () {

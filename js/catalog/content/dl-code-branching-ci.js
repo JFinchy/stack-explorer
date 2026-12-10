@@ -266,7 +266,7 @@ CATALOG.addNodes({
     analogy: "Checking a product recall list before putting groceries on the shelf.",
     connects: { from: ["pull-request", "change-deps"], to: ["ci-secrets"] },
     config: { format: "code", lang: "yaml", title: "Dependency review and CodeQL (GitHub Actions)",
-      value: "security:\n  runs-on: ubuntu-latest\n  permissions: { contents: read, security-events: write }\n  steps:\n    - uses: actions/checkout@v4\n    - uses: actions/dependency-review-action@v4\n      with: { fail-on-severity: high }\n    - uses: github/codeql-action/init@v3\n      with: { languages: javascript-typescript }\n    - uses: github/codeql-action/analyze@v3" },
+      value: "security:\n  runs-on: ubuntu-latest\n  permissions: { contents: read, security-events: write }\n  steps:\n    - uses: actions/checkout@v4\n    - uses: actions/dependency-review-action@v4\n      with: { fail-on-severity: high }\n    - uses: github/codeql-action/init@v4\n      with: { languages: javascript-typescript }\n    - uses: github/codeql-action/analyze@v4" },
     gotchas: [
       "Failing on every low-severity finding creates alert fatigue. Block on high and critical, and track the rest.",
       "A vulnerable function you never call is lower risk than one on your request path. Prioritise reachable issues.",
@@ -298,7 +298,7 @@ CATALOG.addNodes({
     analogy: "Baking one cake and carrying the same cake from the tasting table to the party.",
     connects: { from: ["ci-test", "ci-secrets", "ci-cache"], to: ["ci-e2e", "artifact-registry"] },
     config: { format: "code", lang: "dockerfile", title: "Dockerfile: multi-stage build",
-      value: "FROM node:22-slim AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM node:22-slim\nWORKDIR /app\nENV NODE_ENV=production\nCOPY --from=build /app/dist ./dist\nCOPY --from=build /app/node_modules ./node_modules\nUSER node\nCMD [\"node\", \"dist/server.js\"]" },
+      value: "FROM node:22-slim AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build && npm prune --omit=dev   # runtime gets production deps only\n\nFROM node:22-slim\nWORKDIR /app\nENV NODE_ENV=production\nCOPY --from=build /app/dist ./dist\nCOPY --from=build /app/node_modules ./node_modules\nUSER node\nCMD [\"node\", \"dist/server.js\"]" },
     gotchas: [
       "Baking environment-specific settings (API URLs, keys) into the image forces a rebuild per environment. Read them at start-up instead.",
       "Floating base image tags (node:latest) make builds unreproducible. Pin a version, and let the dependency bot update it.",
@@ -317,7 +317,7 @@ CATALOG.addNodes({
       value: "- uses: actions/cache@v4\n  with:\n    path: ~/.npm\n    key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}\n    restore-keys: npm-${{ runner.os }}-" },
     gotchas: [
       "A cache key that never changes serves stale dependencies. Key on the lockfile hash.",
-      "Caches from untrusted pull requests can poison builds on main. Keep the main branch's cache separate.",
+      "A shared remote build cache (Turborepo, Nx, Bazel) written by untrusted pull requests can poison builds on main. Let only trusted branches write to it. GitHub Actions already scopes caches by branch; the risk there is pull_request_target workflows.",
       "Hosts evict old caches when you exceed the size limit, so a run can suddenly be slow again."
     ],
     standard: { name: "Tool family (actions/cache, Turborepo and Nx remote caching, Bazel remote cache)", note: "Every CI system offers caching; monorepo tools add caching of task outputs." }

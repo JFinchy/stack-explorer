@@ -313,6 +313,12 @@
 
   /** Screen-reader text: forward list, return list, DNS sentence. */
   SE.srText = function (C, plan) {
+    // after a parallel step: say where the lanes meet, unless the route stops inside them
+    function forkEnd(h, j, arr) {
+      var turnsInside = plan.turnaround && h.fork.some(function (b) { return b.some(function (x) { return x.node === plan.turnaround.at; }); });
+      if (turnsInside) return ". The change is stopped inside these parallel jobs.";
+      return j < arr.length - 1 ? ". The lanes meet at " + nodeName(C, arr[j + 1].node) + "." : ".";
+    }
     var fwd = [], ret = [], dns = "", before = [], after = [];
     var reqSeg = plan.segments.filter(function (s) { return s.type === "request"; })[0] ||
       plan.segments.filter(function (s) { return s.type === "pipeline"; })[0];
@@ -333,8 +339,8 @@
       if (s.type === "pipeline") {
         trips = null;
         var items = [];
-        s.hops.forEach(function (h) {
-          if (h.fork) items.push("In parallel: " + h.fork.map(function (b) { return b.map(hopText).join(", then "); }).join("; and at the same time, ") + ". Both lanes meet at the next step.");
+        s.hops.forEach(function (h, j, arr) {
+          if (h.fork) items.push("In parallel: " + h.fork.map(function (b) { return b.map(hopText).join(", then "); }).join("; and at the same time, ") + forkEnd(h, j, arr));
           else items.push(hopText(h));
         });
         into.push({ id: s.id, title: (s.kind === "build" ? "Build step, once at deploy time" : s.kind === "render" ? "Rendering in the browser, in order" : (s.label || s.id)) + (s.kind === "build" ? "" : once), items: items });
@@ -345,8 +351,8 @@
       trips.items.push(line);
     });
     if (reqSeg) {
-      reqSeg.hops.forEach(function (h) {
-        if (h.fork) fwd.push("In parallel: " + h.fork.map(function (b) { return b.map(hopText).join(", then "); }).join("; and at the same time, ") + ". Both lanes meet at the next step.");
+      reqSeg.hops.forEach(function (h, j, arr) {
+        if (h.fork) fwd.push("In parallel: " + h.fork.map(function (b) { return b.map(hopText).join(", then "); }).join("; and at the same time, ") + forkEnd(h, j, arr));
         else fwd.push(hopText(h));
       });
       if (plan.turnaround) fwd.push("Turns around at " + nodeName(C, plan.turnaround.at) + ": " + plan.turnaround.status);
@@ -384,5 +390,69 @@
     var rules = C.rules.filter(function (r) { return SE.matches(C, r.when, stack); })
       .map(function (r) { return { id: r.id, level: r.level, text: r.text }; });
     return assign({ schema: "stack-explorer/spec@1", picks: picks, toggles: toggles, rules: rules }, extra || {});
+  };
+
+  /** System design diagram geometry (pure, shared by the renderer and check.mjs).
+      Boxes sit on a 5 × 3 grid. Each step is a quadratic curve: straight when nothing is in the way,
+      bent around any box it would cross. Repeated pairs get separate lanes; numbers avoid boxes and each other.
+      Returns { width, height, boxes: {id: {x,y,w,h}}, edges: [{ from, to, p0, c, p2, num: {x,y} }], problems: [] }. */
+  var DG = { COLW: 180, ROWH: 98, BW: 136, BH: 46, TOP: 40, LEFT: 8, R: 11 };
+  SE.diagramGeometry = DG;
+  SE.diagramLayout = function (d, flow) {
+    var boxes = {}, problems = [], width = 5 * DG.COLW + 2 * DG.LEFT, height = 3 * DG.ROWH + 2 * DG.TOP - (DG.ROWH - DG.BH);
+    d.nodes.forEach(function (n) { boxes[n.id] = { x: DG.LEFT + n.col * DG.COLW + (DG.COLW - DG.BW) / 2, y: DG.TOP + n.row * DG.ROWH, w: DG.BW, h: DG.BH }; });
+    function ctr(b) { return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; }
+    function inside(p, b, pad) { return p.x > b.x - pad && p.x < b.x + b.w + pad && p.y > b.y - pad && p.y < b.y + b.h + pad; }
+    function q(p0, c, p2, t) { var u = 1 - t; return { x: u * u * p0.x + 2 * u * t * c.x + t * t * p2.x, y: u * u * p0.y + 2 * u * t * c.y + t * t * p2.y }; }
+    function blocked(p0, c, p2, from, to) {
+      for (var i = 1; i < 60; i++) {
+        var p = q(p0, c, p2, i / 60);
+        if (p.x < 2 || p.x > width - 2 || p.y < 2 || p.y > height - 2) return true;
+        for (var id in boxes) if (id !== from && id !== to && inside(p, boxes[id], 8)) return true;
+      }
+      return false;
+    }
+    var steps = flow.steps, pairTotal = {}, pairSeen = {};
+    function pk(s) { return s.from < s.to ? s.from + "|" + s.to : s.to + "|" + s.from; }
+    steps.forEach(function (s) { pairTotal[pk(s)] = (pairTotal[pk(s)] || 0) + 1; });
+    var nums = [], edges = steps.map(function (s, i) {
+      var A = boxes[s.from], B = boxes[s.to];
+      if (!A || !B) { problems.push("step " + (i + 1) + ": unknown box"); return null; }
+      var key = pk(s), k = pairSeen[key] = (pairSeen[key] == null ? 0 : pairSeen[key] + 1), m = pairTotal[key];
+      // a perpendicular that does not flip with direction, so A→B and B→A take different lanes
+      var lo = s.from < s.to ? A : B, hi = s.from < s.to ? B : A, cl = ctr(lo), ch = ctr(hi);
+      var dx = ch.x - cl.x, dy = ch.y - cl.y, len = Math.sqrt(dx * dx + dy * dy) || 1, px = -dy / len, py = dx / len;
+      var lane = (k - (m - 1) / 2) * 28;
+      var a = ctr(A), b = ctr(B);
+      var p0 = { x: a.x + px * lane, y: a.y + py * lane }, p2 = { x: b.x + px * lane, y: b.y + py * lane };
+      var mid = { x: (p0.x + p2.x) / 2, y: (p0.y + p2.y) / 2 }, c = mid;
+      if (blocked(p0, c, p2, s.from, s.to)) {
+        var bends = [60, -60, 90, -90, 120, -120, 150, -150, 190, -190], found = false;
+        for (var j = 0; j < bends.length && !found; j++) {
+          var cc = { x: mid.x + px * bends[j], y: mid.y + py * bends[j] };
+          if (!blocked(p0, cc, p2, s.from, s.to)) { c = cc; found = true; }
+        }
+        if (!found) problems.push("step " + (i + 1) + " (" + s.from + " → " + s.to + ") crosses another box");
+      }
+      // clip to the box edges (with a small gap) and keep the exact sub-curve
+      var t0 = 0, t1 = 1, N = 200;
+      for (var t = 0; t <= N; t++) if (!inside(q(p0, c, p2, t / N), A, 5)) { t0 = t / N; break; }
+      for (t = N; t >= 0; t--) if (!inside(q(p0, c, p2, t / N), B, 7)) { t1 = t / N; break; }
+      var P0 = q(p0, c, p2, t0), P2 = q(p0, c, p2, t1);
+      var C2 = { x: (1 - t0) * (1 - t1) * p0.x + ((1 - t0) * t1 + t0 * (1 - t1)) * c.x + t0 * t1 * p2.x,
+                 y: (1 - t0) * (1 - t1) * p0.y + ((1 - t0) * t1 + t0 * (1 - t1)) * c.y + t0 * t1 * p2.y };
+      // number: the first spot along the curve clear of every box and every earlier number
+      var tries = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8], num = null;
+      for (j = 0; j < tries.length && !num; j++) {
+        var p = q(P0, C2, P2, tries[j]), ok = true;
+        for (var id in boxes) if (inside(p, boxes[id], DG.R + 1)) ok = false;
+        for (var n2 = 0; n2 < nums.length; n2++) if (Math.abs(nums[n2].x - p.x) < 2 * DG.R + 2 && Math.abs(nums[n2].y - p.y) < 2 * DG.R + 2) ok = false;
+        if (ok) num = p;
+      }
+      if (!num) { num = q(P0, C2, P2, 0.5); problems.push("step " + (i + 1) + " (" + s.from + " → " + s.to + "): number has no clear spot"); }
+      nums.push(num);
+      return { from: s.from, to: s.to, p0: P0, c: C2, p2: P2, num: num };
+    });
+    return { width: width, height: height, boxes: boxes, edges: edges, problems: problems };
   };
 })(typeof window !== "undefined" ? window : globalThis);

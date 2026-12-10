@@ -175,7 +175,7 @@
         { id: "iac", kind: "build", type: "loop", scenarios: ["ship", "deploy-rollback", "kill-switch"],
           stops: [{ stop: "slot:delivery-mode" }, { stop: "iac" }],
           label: "infrastructure changes planned and applied from code" },
-        { id: "observe", kind: "event", type: "oneway", scenarios: ["ship", "deploy-rollback", "kill-switch"],
+        { id: "observe", kind: "event", type: "oneway", scenarios: ["ship", "kill-switch"],
           stops: [{ stop: "env-production" }, { stop: "observability" }, { stop: "incident-response" }],
           label: "error rate and latency feed the dashboards; a breached SLO pages on-call" }
       ]

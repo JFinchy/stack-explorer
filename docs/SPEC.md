@@ -8,7 +8,7 @@ Staff-level cloud platform and frontend engineer, and a skilled visual educator.
 
 ## Task
 
-Build "Stack Explorer", a local HTML page with three tabs:
+Build "Stack Explorer", a local HTML page with four tabs (the fourth, Delivery, was added later; see "Delivery tab scope"):
 
 1. **Infrastructure**: shows how a request travels through a modern AWS architecture, from a client device down to the databases and back. The user picks a stack by cycling options at each layer.
 2. **System design** (`#system-design`): maps the classic system design questions onto that same stack and its building blocks.
@@ -161,7 +161,7 @@ A fourth tab, reachable at `#delivery` (`tab: "delivery"`): the developer lifecy
 
 ## System design architecture diagrams
 
-Every question card opens with an architecture diagram: up to 15 boxes on a 5 × 3 grid and two flows (for example "Create a short link" and "Follow a short link"). Previous / Next / Play step through numbered arrows; the current step and its two boxes light up, done steps stay tinted. A numbered text list mirrors the diagram and is the accessible version; Play is hidden with motion off. Boxes that match catalog nodes are listed as "Explain a box" buttons that open the explainer.
+Every question card opens with an architecture diagram: up to 15 boxes on a 5 × 3 grid and two flows (for example "Create a short link" and "Follow a short link"). Previous / Next / Play step through numbered arrows; the current step and its two boxes light up, done steps stay tinted. Play becomes Stop while running and announces each step. Geometry comes from `SE.diagramLayout` (engine), which bends arrows around boxes and gives repeated pairs separate lanes; `check.mjs` fails any layout with a hidden arrow or number. A numbered text list mirrors the diagram and is the accessible version; Play is hidden with motion off. Boxes that match catalog nodes are listed as "Explain a box" buttons that open the explainer.
 
 ## Audio overviews
 

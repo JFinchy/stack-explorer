@@ -38,7 +38,7 @@ CATALOG.addNodes({
     analogy: "A cashier that totals your basket by scanning each label instead of asking you the price.",
     connects: { from: ["merge-queue", "conventional-commits"], to: ["changelog", "artifact-registry"] },
     config: { format: "json", title: ".releaserc.json",
-      value: { branches: ["main"], plugins: ["@semantic-release/commit-analyzer", "@semantic-release/release-notes-generator", "@semantic-release/changelog", "@semantic-release/npm", "@semantic-release/github"] } },
+      value: { branches: ["main"], plugins: ["@semantic-release/commit-analyzer", "@semantic-release/release-notes-generator", "@semantic-release/changelog", "@semantic-release/npm", "@semantic-release/git", "@semantic-release/github"] } },
     gotchas: [
       "It is only as accurate as the commit messages. One wrongly typed commit releases the wrong version.",
       "It needs the full Git history and tags; a shallow clone (fetch-depth: 1) makes it think nothing was released before.",
@@ -130,7 +130,7 @@ CATALOG.addNodes({
     gotchas: [
       "Signing without verifying at deploy time protects nothing. Enforce it with an admission policy or a deploy check.",
       "An SBOM generated from the source can differ from what is in the image. Generate it from the built artifact.",
-      "Keyless signing needs the id-token: write permission; without it the step fails with a 403 from the OIDC provider."
+      "Keyless signing needs the id-token: write permission; without it the step fails with \"Unable to get ACTIONS_ID_TOKEN_REQUEST_URL env variable\"."
     ],
     standard: { name: "SLSA, Sigstore (cosign), SPDX and CycloneDX SBOMs, in-toto attestations", note: "Open standards from the OpenSSF and Linux Foundation communities; registries store signatures beside images." }
   },
@@ -144,7 +144,7 @@ CATALOG.addNodes({
     analogy: "The baker drives the cake to the shop personally.",
     connects: { from: ["artifact-registry"], to: ["env-staging", "iac"] },
     config: { format: "code", lang: "yaml", title: "Deploy to ECS with short-lived credentials",
-      value: "deploy:\n  needs: build\n  environment: production        # required reviewers, branch rules\n  permissions: { id-token: write, contents: read }\n  steps:\n    - uses: aws-actions/configure-aws-credentials@v4\n      with:\n        role-to-assume: arn:aws:iam::123456789012:role/deploy-checkout\n        aws-region: us-east-1\n    - run: aws ecs update-service --cluster prod --service checkout --force-new-deployment" },
+      value: "deploy:\n  needs: build\n  environment: production        # required reviewers, branch rules\n  permissions: { id-token: write, contents: read }\n  steps:\n    - uses: aws-actions/configure-aws-credentials@v4\n      with:\n        role-to-assume: arn:aws:iam::123456789012:role/deploy-checkout\n        aws-region: us-east-1\n    # a new task definition revision pinned to the image digest, not a mutable tag\n    - id: render\n      uses: aws-actions/amazon-ecs-render-task-definition@v1\n      with:\n        task-definition: deploy/task-definition.json\n        container-name: checkout\n        image: ghcr.io/acme/checkout@${{ needs.build.outputs.digest }}\n    - uses: aws-actions/amazon-ecs-deploy-task-definition@v2\n      with:\n        task-definition: ${{ steps.render.outputs.task-definition }}\n        cluster: prod\n        service: checkout\n        wait-for-service-stability: true" },
     gotchas: [
       "CI now holds the keys to production. Use OIDC roles scoped to one service, and environment protection rules.",
       "If someone changes production by hand, CI does not notice; the next deploy may undo or clash with it.",
@@ -226,7 +226,7 @@ CATALOG.addNodes({
       pros: ["No extra capacity", "Built in to most platforms"],
       cons: ["Slow, partial rollback", "Mixed versions during rollout", "Bad version spreads before detection"],
       bestFor: "Low-risk changes and services with good health checks." },
-    extras: { rollout: { label: "Rolling", steps: [10, 25, 50, 75, 100], detectStep: 2, rollbackSteps: 2, note: "Batches keep rolling until health checks fail, so a bad version reaches about half the servers before it is caught." } },
+    extras: { rollout: { label: "Rolling", steps: [10, 25, 50, 75, 100], detectStep: 2, rollbackSteps: 2, note: "Batches keep rolling until health checks fail, so a bad version reaches about half the servers before it is caught. Amazon ECS's deployment circuit breaker can then roll back by itself; a plain Kubernetes Deployment only stops, and someone runs kubectl rollout undo." } },
     standard: { name: "Platform feature (Kubernetes Deployments, Amazon ECS rolling updates, Cloud Run revisions)", note: "The default deployment type on most container platforms." }
   },
   "deploy-bluegreen": {
@@ -280,7 +280,7 @@ CATALOG.addNodes({
     analogy: "A referee with clear rules rather than a crowd shouting opinions.",
     connects: { from: ["observability"], to: ["deploy-canary", "auto-rollback"] },
     config: { format: "code", lang: "yaml", title: "Argo Rollouts AnalysisTemplate",
-      value: "kind: AnalysisTemplate\nmetadata: { name: error-rate }\nspec:\n  metrics:\n    - name: http-5xx-ratio\n      interval: 1m\n      failureLimit: 2\n      successCondition: result[0] < 0.01     # under 1% errors\n      provider:\n        prometheus:\n          query: |\n            sum(rate(http_requests_total{app=\"checkout\",code=~\"5..\",version=\"canary\"}[2m]))\n            / sum(rate(http_requests_total{app=\"checkout\",version=\"canary\"}[2m]))" },
+      value: "apiVersion: argoproj.io/v1alpha1\nkind: AnalysisTemplate\nmetadata: { name: error-rate }\nspec:\n  metrics:\n    - name: http-5xx-ratio\n      interval: 1m\n      failureLimit: 2\n      successCondition: result[0] < 0.01     # under 1% errors\n      provider:\n        prometheus:\n          address: http://prometheus.monitoring:9090\n          query: |\n            sum(rate(http_requests_total{app=\"checkout\",code=~\"5..\",version=\"canary\"}[2m]))\n            / sum(rate(http_requests_total{app=\"checkout\",version=\"canary\"}[2m]))" },
     gotchas: [
       "Comparing against a fixed number misses slow regressions. Compare canary with the stable version over the same minutes.",
       "Only counting 5xx errors misses broken pages that return 200. Add a business metric such as checkout success.",

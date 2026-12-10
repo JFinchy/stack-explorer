@@ -7,20 +7,19 @@ CATALOG.addQuestionDiagrams({
       { id: "user", label: "Browser", icon: "🧑‍💻", col: 0, row: 1, node: "client-spa" },
       { id: "cdn", label: "CloudFront", icon: "🌍", col: 1, row: 1, node: "cloudfront" },
       { id: "api", label: "API + Lambda", icon: "λ", col: 2, row: 1, node: "lambda" },
-      { id: "ids", label: "ID ranges", icon: "🔢", col: 3, row: 0 },
       { id: "cache", label: "DAX cache", icon: "⚡", col: 3, row: 2, node: "dax" },
       { id: "db", label: "DynamoDB", icon: "🗄️", col: 4, row: 1, node: "dynamodb" }
     ],
     flows: [
       { id: "create", label: "Create a short link", steps: [
-        { from: "user", to: "cdn", text: "POST /links with the long URL" },
+        { from: "user", to: "cdn", text: "POST /links with the long URL and an Idempotency-Key" },
         { from: "cdn", to: "api", text: "Writes are never cached: forwarded to the API" },
-        { from: "api", to: "ids", text: "Take the next number from a pre-allocated range and encode it in base62: aZ3x9" },
-        { from: "api", to: "db", text: "PutItem code → URL, only if the code does not exist yet (conditional write)" },
-        { from: "api", to: "user", text: "201 Created: sho.rt/aZ3x9" }
+        { from: "api", to: "db", text: "Pick a random 7-character base62 code and PutItem only if that code does not exist yet (conditional write)" },
+        { from: "api", to: "db", text: "On the rare collision the write is rejected: pick a new code and try again" },
+        { from: "api", to: "user", text: "201 Created: sho.rt/aZ3x9k2. A retry with the same key returns the same code" }
       ] },
       { id: "follow", label: "Follow a short link", steps: [
-        { from: "user", to: "cdn", text: "GET /aZ3x9" },
+        { from: "user", to: "cdn", text: "GET /aZ3x9k2" },
         { from: "cdn", to: "api", text: "Not in the edge cache yet: ask the API" },
         { from: "api", to: "cache", text: "Look up the code in DAX: about 1 ms on a hit" },
         { from: "cache", to: "db", text: "On a miss, DAX reads DynamoDB and keeps the result" },
@@ -36,7 +35,7 @@ CATALOG.addQuestionDiagrams({
       { id: "alb", label: "ALB", icon: "⚖️", col: 2, row: 1, node: "alb" },
       { id: "svc", label: "Service + limiter", icon: "📦", col: 3, row: 1, node: "ecs-fargate" },
       { id: "redis", label: "Valkey counters", icon: "⚡", col: 3, row: 0, node: "elasticache-valkey" },
-      { id: "rules", label: "Limit rules", icon: "📋", col: 4, row: 0 },
+      { id: "rules", label: "Rules (DynamoDB)", icon: "📋", col: 4, row: 0, node: "dynamodb" },
       { id: "db", label: "Usage records", icon: "🗄️", col: 4, row: 2, node: "dynamodb" }
     ],
     flows: [
@@ -44,13 +43,14 @@ CATALOG.addQuestionDiagrams({
         { from: "client", to: "waf", text: "Coarse per-IP rule at the edge passes" },
         { from: "waf", to: "alb", text: "Forwarded to the load balancer" },
         { from: "alb", to: "svc", text: "Request with the caller's API key" },
-        { from: "svc", to: "rules", text: "Limit for this plan, cached in memory and refreshed every 30 s" },
+        { from: "svc", to: "rules", text: "Limit for this plan and endpoint, stored in DynamoDB and cached in memory for 30 s" },
         { from: "svc", to: "redis", text: "One Lua script refills the token bucket and takes a token, atomically" },
         { from: "svc", to: "client", text: "200 OK with RateLimit headers: 41 requests left" }
       ] },
       { id: "limited", label: "Request limited", steps: [
-        { from: "client", to: "alb", text: "A burst of requests from one API key" },
-        { from: "alb", to: "svc", text: "Each one reaches a service instance" },
+        { from: "client", to: "waf", text: "A burst from one API key, spread over many IPs, so the per-IP rule lets it through" },
+        { from: "waf", to: "alb", text: "Forwarded to the load balancer" },
+        { from: "alb", to: "svc", text: "Each request reaches a service instance" },
         { from: "svc", to: "redis", text: "The bucket is empty: no token to take" },
         { from: "svc", to: "client", text: "429 Too Many Requests with Retry-After: 2" },
         { from: "svc", to: "db", text: "Usage is written asynchronously for billing and dashboards" }
@@ -92,8 +92,8 @@ CATALOG.addQuestionDiagrams({
       { id: "bob", label: "Bob's phone", icon: "📱", col: 0, row: 2, node: "client-mobile" },
       { id: "alb", label: "ALB", icon: "⚖️", col: 1, row: 1, node: "alb" },
       { id: "gw", label: "WebSocket gateway", icon: "🔌", col: 2, row: 1, node: "rt-websocket" },
-      { id: "presence", label: "Presence", icon: "🟢", col: 3, row: 0, node: "elasticache-valkey" },
-      { id: "sns", label: "SNS fan-out", icon: "📣", col: 4, row: 0, node: "sns" },
+      { id: "valkey", label: "Valkey pub/sub", icon: "⚡", col: 3, row: 0, node: "elasticache-valkey" },
+      { id: "sns", label: "SNS mobile push", icon: "🔔", col: 4, row: 0, node: "sns" },
       { id: "msg", label: "Message service", icon: "💬", col: 3, row: 2 },
       { id: "db", label: "Messages table", icon: "🗄️", col: 4, row: 2, node: "dynamodb" }
     ],
@@ -103,47 +103,48 @@ CATALOG.addQuestionDiagrams({
         { from: "alb", to: "gw", text: "The connection stays on one gateway instance" },
         { from: "gw", to: "msg", text: "Hand the message to the message service" },
         { from: "msg", to: "db", text: "Store it sorted by conversation and time; the client id removes duplicates" },
-        { from: "msg", to: "sns", text: "Publish MessageCreated" },
-        { from: "sns", to: "gw", text: "Delivered to the gateways holding the recipients' connections" },
+        { from: "msg", to: "valkey", text: "Look up which gateway holds Bob's socket and publish to that gateway's channel" },
+        { from: "valkey", to: "gw", text: "Bob's gateway instance is subscribed to its channel and receives the message" },
         { from: "gw", to: "bob", text: "Pushed down Bob's WebSocket; Bob's app sends a delivery receipt" }
       ] },
       { id: "offline", label: "Recipient offline", steps: [
         { from: "alice", to: "gw", text: "Alice sends while Bob's phone is asleep" },
         { from: "gw", to: "msg", text: "Store the message as usual" },
-        { from: "msg", to: "presence", text: "Is Bob connected anywhere? No" },
-        { from: "msg", to: "sns", text: "Queue a push notification instead" },
-        { from: "bob", to: "gw", text: "Later, Bob reconnects: \"last message I have is 1042\"" },
+        { from: "msg", to: "valkey", text: "Is Bob connected anywhere? No entry in the presence map" },
+        { from: "msg", to: "sns", text: "Send a mobile push notification instead" },
+        { from: "sns", to: "bob", text: "The push arrives through Apple or Google's push service" },
+        { from: "bob", to: "gw", text: "Bob opens the app and reconnects: \"the last message I have is 1042\"" },
         { from: "gw", to: "db", text: "Fetch everything after 1042 and send it in order" }
       ] }
     ]
   },
   "q-notifications": {
     nodes: [
-      { id: "partner", label: "Partner system", icon: "🏢", col: 0, row: 1, node: "client-partner" },
+      { id: "partner", label: "Producer service", icon: "🏢", col: 0, row: 1, node: "client-partner" },
       { id: "apigw", label: "API Gateway", icon: "🚪", col: 1, row: 1, node: "api-gateway" },
       { id: "intake", label: "Intake Lambda", icon: "λ", col: 2, row: 1, node: "lambda" },
-      { id: "db", label: "Prefs + dedupe", icon: "🗄️", col: 2, row: 0, node: "dynamodb" },
+      { id: "db", label: "Prefs + dedupe", icon: "🗄️", col: 3, row: 0, node: "dynamodb" },
       { id: "sns", label: "SNS topic", icon: "📣", col: 3, row: 1, node: "sns" },
-      { id: "email", label: "Email worker", icon: "✉️", col: 4, row: 0 },
-      { id: "push", label: "Push worker", icon: "🔔", col: 4, row: 1 },
-      { id: "sms", label: "SMS worker", icon: "💬", col: 4, row: 2 },
-      { id: "dlq", label: "Dead-letter queue", icon: "🪦", col: 3, row: 2, node: "dlq" }
+      { id: "email", label: "Email queue+worker", icon: "✉️", col: 4, row: 0, node: "sqs" },
+      { id: "push", label: "Push queue+worker", icon: "🔔", col: 4, row: 2, node: "sqs" },
+      { id: "sms", label: "SMS queue+worker", icon: "💬", col: 4, row: 1, node: "sqs" },
+      { id: "dlq", label: "SMS dead letters", icon: "🪦", col: 3, row: 2, node: "dlq" }
     ],
     flows: [
       { id: "send", label: "Send a notification", steps: [
-        { from: "partner", to: "apigw", text: "POST /notify with an Idempotency-Key" },
-        { from: "apigw", to: "intake", text: "Validated and throttled per partner" },
-        { from: "intake", to: "db", text: "Seen this key before? Check the user's channels and quiet hours" },
+        { from: "partner", to: "apigw", text: "POST /notify with a notification id" },
+        { from: "apigw", to: "intake", text: "Authenticated and throttled per producer" },
+        { from: "intake", to: "db", text: "Conditional write of the notification id makes a retry a no-op; read the user's channels and quiet hours" },
         { from: "intake", to: "sns", text: "Publish once, tagged with the channels to use" },
-        { from: "sns", to: "email", text: "Subscription filter: email" },
-        { from: "sns", to: "push", text: "Subscription filter: push" },
-        { from: "intake", to: "partner", text: "202 Accepted with a notification id" }
+        { from: "sns", to: "email", text: "A subscription filter delivers it to the email queue" },
+        { from: "sns", to: "push", text: "…and to the push queue. Each queue has its own retries, rate limit and dead-letter queue" },
+        { from: "intake", to: "partner", text: "202 Accepted with the notification id" }
       ] },
-      { id: "retry", label: "A provider is down", steps: [
-        { from: "sns", to: "sms", text: "Deliver an SMS" },
-        { from: "sms", to: "dlq", text: "The SMS provider keeps failing: retries with backoff, then the message is dead-lettered" },
-        { from: "dlq", to: "intake", text: "After the provider recovers, the dead letters are redriven" },
-        { from: "intake", to: "db", text: "The idempotency record stops anyone getting the message twice" }
+      { id: "retry", label: "The SMS provider is down", steps: [
+        { from: "sns", to: "sms", text: "The SMS copy lands in the SMS queue; email and push are unaffected" },
+        { from: "sms", to: "dlq", text: "The provider keeps failing: after the maximum receives, the message moves to the SMS dead-letter queue" },
+        { from: "dlq", to: "sms", text: "After the provider recovers, redrive the dead letters back into the SMS queue" },
+        { from: "sms", to: "db", text: "A per-channel delivery record (id + sms) stops a second text if an earlier attempt did get through" }
       ] }
     ]
   },
@@ -218,22 +219,22 @@ CATALOG.addQuestionDiagrams({
       { id: "index", label: "Prefix index", icon: "🌲", col: 3, row: 1 },
       { id: "stream", label: "Kinesis events", icon: "🌊", col: 3, row: 2, node: "kinesis" },
       { id: "builder", label: "Index builder", icon: "🏗️", col: 4, row: 2 },
-      { id: "db", label: "Query counts", icon: "🗄️", col: 4, row: 1, node: "dynamodb" }
+      { id: "db", label: "Counts + snapshots", icon: "🗄️", col: 4, row: 0, node: "dynamodb" }
     ],
     flows: [
       { id: "query", label: "Show suggestions", steps: [
         { from: "browser", to: "cdn", text: "GET /suggest?q=pyth, sent 150 ms after typing pauses" },
         { from: "cdn", to: "svc", text: "Short edge cache missed: ask the service" },
-        { from: "svc", to: "cache", text: "Is this prefix's top 10 cached?" },
-        { from: "svc", to: "index", text: "On a miss, walk the in-memory prefix index" },
-        { from: "svc", to: "browser", text: "Top 10 suggestions in well under 100 ms" }
+        { from: "svc", to: "index", text: "Read this prefix's precomputed top 10 from the pod's in-memory index: no network hop" },
+        { from: "svc", to: "cache", text: "A pod that is still loading its snapshot falls back to the hot-prefix answers cached in Valkey" },
+        { from: "svc", to: "browser", text: "Top 10 suggestions in well under 100 ms, with a short Cache-Control so CloudFront answers hot prefixes" }
       ] },
       { id: "update", label: "Learn from searches", steps: [
         { from: "svc", to: "stream", text: "Log each submitted search" },
         { from: "stream", to: "builder", text: "Count searches per phrase in time windows" },
-        { from: "builder", to: "db", text: "Store the running counts" },
-        { from: "builder", to: "index", text: "Publish a rebuilt index every few minutes" },
-        { from: "builder", to: "cache", text: "Expire the prefixes whose ranking changed" }
+        { from: "builder", to: "db", text: "Store the counts and a new index snapshot (also copied to S3)" },
+        { from: "builder", to: "index", text: "Every few hours, pods load the new snapshot and swap it in" },
+        { from: "builder", to: "cache", text: "Expire the prefixes whose ranking changed, with staggered TTLs to avoid a stampede" }
       ] }
     ]
   },
@@ -273,26 +274,29 @@ CATALOG.addQuestionDiagrams({
       { id: "room", label: "Waiting room", icon: "⏳", col: 1, row: 1, node: "backpressure" },
       { id: "svc", label: "Booking service", icon: "📦", col: 2, row: 1, node: "ecs-fargate" },
       { id: "holds", label: "Seat holds", icon: "⚡", col: 3, row: 0, node: "elasticache-valkey" },
-      { id: "pay", label: "Payment service", icon: "💳", col: 4, row: 0 },
-      { id: "queue", label: "SQS payments", icon: "📬", col: 4, row: 1, node: "sqs" },
-      { id: "db", label: "Seats (Aurora)", icon: "🐘", col: 3, row: 2, node: "aurora-postgres" }
+      { id: "pay", label: "Payment provider", icon: "💳", col: 4, row: 0 },
+      { id: "db", label: "Seats (Aurora)", icon: "🐘", col: 3, row: 2, node: "aurora-postgres" },
+      { id: "queue", label: "SQS: tickets", icon: "📬", col: 4, row: 2, node: "sqs" },
+      { id: "worker", label: "Ticket worker", icon: "🖨️", col: 4, row: 1 }
     ],
     flows: [
       { id: "book", label: "Book a seat in a flash sale", steps: [
         { from: "user", to: "room", text: "Join the sale: you are number 1,204 in line" },
         { from: "room", to: "svc", text: "Fans are let in at a rate the system can handle" },
-        { from: "svc", to: "holds", text: "Hold seat A12: SET only if not held, expires in 10 minutes" },
+        { from: "svc", to: "holds", text: "Hold seat A12: SET only if not already held, with a 10-minute expiry" },
         { from: "svc", to: "user", text: "Seat held for 10 minutes" },
         { from: "user", to: "svc", text: "Check out, with an idempotency key" },
-        { from: "svc", to: "queue", text: "Queue the payment" },
-        { from: "queue", to: "pay", text: "Charge the card" },
-        { from: "pay", to: "db", text: "Mark A12 sold only if it is still held by this order: exactly one buyer wins" }
+        { from: "svc", to: "holds", text: "Is the hold still ours and unexpired?" },
+        { from: "svc", to: "pay", text: "Charge the card while the fan waits, passing the idempotency key" },
+        { from: "svc", to: "db", text: "One transaction: mark A12 sold only if it is still available; exactly one buyer wins" },
+        { from: "svc", to: "queue", text: "Queue ticket generation and the confirmation email" },
+        { from: "queue", to: "worker", text: "The worker issues the ticket and sends the email" }
       ] },
       { id: "conflict", label: "Two fans want the same seat", steps: [
         { from: "user", to: "svc", text: "A second fan tries to hold A12" },
         { from: "svc", to: "holds", text: "The hold fails: A12 is already held" },
-        { from: "svc", to: "user", text: "409 Conflict: pick another seat" },
-        { from: "holds", to: "db", text: "Unpaid holds expire after 10 minutes and the seat goes back on sale" }
+        { from: "svc", to: "user", text: "409 Conflict: pick another seat. If the first fan never pays, the hold expires and A12 is back on sale" },
+        { from: "svc", to: "pay", text: "If the seat write ever fails after a successful charge, the saga refunds the payment" }
       ] }
     ]
   },
@@ -300,28 +304,30 @@ CATALOG.addQuestionDiagrams({
     nodes: [
       { id: "merchant", label: "Merchant", icon: "🏪", col: 0, row: 1, node: "client-partner" },
       { id: "api", label: "Payments API", icon: "📦", col: 1, row: 1, node: "ecs-fargate" },
-      { id: "db", label: "Ledger (Aurora)", icon: "🐘", col: 2, row: 0, node: "aurora-postgres" },
-      { id: "psp", label: "Card network", icon: "💳", col: 3, row: 0 },
-      { id: "recon", label: "Reconciliation", icon: "🧮", col: 4, row: 0 },
+      { id: "db", label: "Ledger (Aurora)", icon: "🐘", col: 2, row: 1, node: "aurora-postgres" },
       { id: "outbox", label: "Outbox table", icon: "📤", col: 2, row: 2, node: "transactional-outbox" },
       { id: "relay", label: "Outbox relay", icon: "🔁", col: 3, row: 2 },
-      { id: "queue", label: "SQS events", icon: "📬", col: 4, row: 2, node: "sqs" }
+      { id: "queue", label: "SQS commands", icon: "📬", col: 4, row: 2, node: "sqs" },
+      { id: "worker", label: "Payment worker", icon: "⚙️", col: 4, row: 1 },
+      { id: "psp", label: "Card provider", icon: "💳", col: 4, row: 0 },
+      { id: "recon", label: "Reconciliation", icon: "🧮", col: 3, row: 0 }
     ],
     flows: [
       { id: "charge", label: "Charge a card", steps: [
         { from: "merchant", to: "api", text: "POST /charges with Idempotency-Key 7f3c" },
-        { from: "api", to: "db", text: "Insert the payment as pending; the key is unique" },
-        { from: "api", to: "psp", text: "Ask the card network to authorise the charge" },
-        { from: "api", to: "outbox", text: "One transaction: ledger entries plus an outbox row" },
+        { from: "api", to: "db", text: "One transaction: payment row (pending), the unique key, and an outbox row" },
+        { from: "api", to: "merchant", text: "202 Accepted: payment pending" },
         { from: "outbox", to: "relay", text: "The relay reads new outbox rows" },
-        { from: "relay", to: "queue", text: "Publish PaymentSucceeded for other services" },
-        { from: "api", to: "merchant", text: "201 Created: payment succeeded" }
+        { from: "relay", to: "queue", text: "Publish a ChargeRequested command" },
+        { from: "queue", to: "worker", text: "A payment worker picks it up" },
+        { from: "worker", to: "psp", text: "Authorise the card with the provider, passing the same idempotency key" },
+        { from: "worker", to: "db", text: "One transaction: status succeeded, double-entry ledger lines, and an outbox row for the merchant's webhook" }
       ] },
       { id: "retry", label: "Retry and reconcile", steps: [
         { from: "merchant", to: "api", text: "The response timed out, so the merchant retries with the same key" },
         { from: "api", to: "db", text: "Key found: return the stored result" },
-        { from: "api", to: "merchant", text: "The same 201 again; the card is charged once" },
-        { from: "recon", to: "psp", text: "Nightly: download the settlement file" },
+        { from: "api", to: "merchant", text: "The same response again; still one payment" },
+        { from: "recon", to: "psp", text: "Nightly: download the provider's settlement file" },
         { from: "recon", to: "db", text: "Match every settled line with a ledger entry and flag differences" }
       ] }
     ]

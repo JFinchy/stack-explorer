@@ -55,17 +55,18 @@ WebSockets need long-lived servers, so connection handlers run on Fargate behind
 2. ALB → WebSocket gateway: The connection stays on one gateway instance
 3. WebSocket gateway → Message service: Hand the message to the message service
 4. Message service → Messages table: Store it sorted by conversation and time; the client id removes duplicates
-5. Message service → SNS fan-out: Publish MessageCreated
-6. SNS fan-out → WebSocket gateway: Delivered to the gateways holding the recipients' connections
+5. Message service → Valkey pub/sub: Look up which gateway holds Bob's socket and publish to that gateway's channel
+6. Valkey pub/sub → WebSocket gateway: Bob's gateway instance is subscribed to its channel and receives the message
 7. WebSocket gateway → Bob's phone: Pushed down Bob's WebSocket; Bob's app sends a delivery receipt
 
 ### Architecture flow: Recipient offline
 1. Alice's phone → WebSocket gateway: Alice sends while Bob's phone is asleep
 2. WebSocket gateway → Message service: Store the message as usual
-3. Message service → Presence: Is Bob connected anywhere? No
-4. Message service → SNS fan-out: Queue a push notification instead
-5. Bob's phone → WebSocket gateway: Later, Bob reconnects: "last message I have is 1042"
-6. WebSocket gateway → Messages table: Fetch everything after 1042 and send it in order
+3. Message service → Valkey pub/sub: Is Bob connected anywhere? No entry in the presence map
+4. Message service → SNS mobile push: Send a mobile push notification instead
+5. SNS mobile push → Bob's phone: The push arrives through Apple or Google's push service
+6. Bob's phone → WebSocket gateway: Bob opens the app and reconnects: "the last message I have is 1042"
+7. WebSocket gateway → Messages table: Fetch everything after 1042 and send it in order
 
 ### Building blocks used
 - **Sharding and partitioning:** Messages are partitioned by conversation ID, so one conversation's history sits together and reads are a single range query.

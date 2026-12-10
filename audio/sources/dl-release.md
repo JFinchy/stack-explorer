@@ -155,6 +155,6 @@ Each artifact gets a signature, a list of everything inside it (an SBOM) and a r
 **Gotchas:**
 - Signing without verifying at deploy time protects nothing. Enforce it with an admission policy or a deploy check.
 - An SBOM generated from the source can differ from what is in the image. Generate it from the built artifact.
-- Keyless signing needs the id-token: write permission; without it the step fails with a 403 from the OIDC provider.
+- Keyless signing needs the id-token: write permission; without it the step fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL env variable".
 
 **Standard or tool:** SLSA, Sigstore (cosign), SPDX and CycloneDX SBOMs, in-toto attestations. Open standards from the OpenSSF and Linux Foundation communities; registries store signatures beside images.

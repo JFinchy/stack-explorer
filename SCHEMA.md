@@ -208,6 +208,8 @@ CATALOG.widgets.dataloader = { id, tab, layer, title, intro };
 }
 ```
 
+The layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.js`; `check.mjs` fails a diagram when an arrow cannot get around a box or a step number has no clear spot. Fix it by moving a box to a free cell.
+
 ---
 
 ## 7. `extras` shapes used by widgets

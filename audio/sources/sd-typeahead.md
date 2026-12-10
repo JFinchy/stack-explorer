@@ -52,16 +52,16 @@ The lookup must be a memory read, so each EKS pod holds the prefix index in memo
 ### Architecture flow: Show suggestions
 1. Browser → CloudFront: GET /suggest?q=pyth, sent 150 ms after typing pauses
 2. CloudFront → Suggest service: Short edge cache missed: ask the service
-3. Suggest service → Prefix cache: Is this prefix's top 10 cached?
-4. Suggest service → Prefix index: On a miss, walk the in-memory prefix index
-5. Suggest service → Browser: Top 10 suggestions in well under 100 ms
+3. Suggest service → Prefix index: Read this prefix's precomputed top 10 from the pod's in-memory index: no network hop
+4. Suggest service → Prefix cache: A pod that is still loading its snapshot falls back to the hot-prefix answers cached in Valkey
+5. Suggest service → Browser: Top 10 suggestions in well under 100 ms, with a short Cache-Control so CloudFront answers hot prefixes
 
 ### Architecture flow: Learn from searches
 1. Suggest service → Kinesis events: Log each submitted search
 2. Kinesis events → Index builder: Count searches per phrase in time windows
-3. Index builder → Query counts: Store the running counts
-4. Index builder → Prefix index: Publish a rebuilt index every few minutes
-5. Index builder → Prefix cache: Expire the prefixes whose ranking changed
+3. Index builder → Counts + snapshots: Store the counts and a new index snapshot (also copied to S3)
+4. Index builder → Prefix index: Every few hours, pods load the new snapshot and swap it in
+5. Index builder → Prefix cache: Expire the prefixes whose ranking changed, with staggered TTLs to avoid a stampede
 
 ### Building blocks used
 - **Hot keys:** Short prefixes such as 'a' or 'th' receive a large share of traffic; cache their answers at the edge and in each pod instead of recomputing.

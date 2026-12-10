@@ -54,18 +54,20 @@ Seat inventory needs strong consistency and multi-row transactions, which Aurora
 ### Architecture flow: Book a seat in a flash sale
 1. Fan's browser → Waiting room: Join the sale: you are number 1,204 in line
 2. Waiting room → Booking service: Fans are let in at a rate the system can handle
-3. Booking service → Seat holds: Hold seat A12: SET only if not held, expires in 10 minutes
+3. Booking service → Seat holds: Hold seat A12: SET only if not already held, with a 10-minute expiry
 4. Booking service → Fan's browser: Seat held for 10 minutes
 5. Fan's browser → Booking service: Check out, with an idempotency key
-6. Booking service → SQS payments: Queue the payment
-7. SQS payments → Payment service: Charge the card
-8. Payment service → Seats (Aurora): Mark A12 sold only if it is still held by this order: exactly one buyer wins
+6. Booking service → Seat holds: Is the hold still ours and unexpired?
+7. Booking service → Payment provider: Charge the card while the fan waits, passing the idempotency key
+8. Booking service → Seats (Aurora): One transaction: mark A12 sold only if it is still available; exactly one buyer wins
+9. Booking service → SQS: tickets: Queue ticket generation and the confirmation email
+10. SQS: tickets → Ticket worker: The worker issues the ticket and sends the email
 
 ### Architecture flow: Two fans want the same seat
 1. Fan's browser → Booking service: A second fan tries to hold A12
 2. Booking service → Seat holds: The hold fails: A12 is already held
-3. Booking service → Fan's browser: 409 Conflict: pick another seat
-4. Seat holds → Seats (Aurora): Unpaid holds expire after 10 minutes and the seat goes back on sale
+3. Booking service → Fan's browser: 409 Conflict: pick another seat. If the first fan never pays, the hold expires and A12 is back on sale
+4. Booking service → Payment provider: If the seat write ever fails after a successful charge, the saga refunds the payment
 
 ### Building blocks used
 - **Backpressure:** A virtual waiting room turns a 33,000 request/s spike into a steady 100 admits per second, so the database sees a rate it can handle.

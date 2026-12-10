@@ -135,19 +135,19 @@ CATALOG.addNodes({
   "dora-metrics": {
     id: "dora-metrics", tab: "delivery", layer: "dl-rail", kind: "pattern",
     name: "DORA metrics", short: "DORA", icon: "📏",
-    plainEnglish: "Measures of delivery performance from the DORA research programme: how often you deploy, how long a change takes to reach production, how often deploys fail and how fast you recover.",
+    plainEnglish: "Measures of delivery performance from the DORA research programme: how often you deploy, how long a change takes to reach production, how fast you recover, how often deploys fail, and (added in 2024) how many deploys are unplanned fixes.",
     whyItExists: "Speed and stability are often treated as a trade-off. DORA's research found that strong teams are good at both, and these measures show where your pipeline is slow or fragile.",
     analogy: "A fitness tracker for the delivery pipeline: steps, pace, injuries and recovery.",
     connects: { from: ["slo-error-budget", "postmortem"], to: [] },
-    config: { format: "code", lang: "text", title: "The four key measures",
-      value: "Deployment frequency       how often you deploy to production\nChange lead time           commit -> running in production\nChange failure rate        share of deploys that need a fix or rollback\nFailed deployment recovery how long until service is restored" },
+    config: { format: "code", lang: "text", title: "The five DORA measures (since 2024)",
+      value: "Throughput\n  Deployment frequency       how often you deploy to production\n  Change lead time           commit -> running in production\n  Failed deployment recovery how long until service is restored\nInstability\n  Change failure rate        share of deploys that cause a failure in production\n  Deployment rework rate     share of deploys that were unplanned fixes for an incident" },
     gotchas: [
       "Used as targets for individuals, they get gamed (tiny meaningless deploys). Use them to find team bottlenecks.",
       "Lead time measured from merge rather than first commit hides slow reviews.",
       "Counting only rollbacks as failures misses hotfixes; include any deploy that needed remediation."
     ],
     standard: { name: "DORA research (Accelerate, State of DevOps reports)", note: "DORA is a research programme now part of Google Cloud; the metric names and benchmarks are revised over time." },
-    review: ["DORA renamed time to restore service to failed deployment recovery time and has revised its benchmark groupings in recent reports; check the latest report before quoting tiers."]
+    review: ["DORA renamed time to restore service to failed deployment recovery time, added deployment rework rate in 2024, and revises its benchmark groupings; check the latest report before quoting tiers."]
   },
   "supply-chain": {
     id: "supply-chain", tab: "delivery", layer: "dl-rail", kind: "pattern",
@@ -179,7 +179,7 @@ CATALOG.addNodes({
         Condition: { StringEquals: { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com", "token.actions.githubusercontent.com:sub": "repo:acme/checkout:environment:production" } } }] } },
     gotchas: [
       "A trust policy that only checks the organisation lets any repository in it assume the role. Pin the repository and branch or environment in sub.",
-      "The job needs permissions: id-token: write, or the token request fails with 403.",
+      "The job needs permissions: id-token: write, or it fails with \"Unable to get ACTIONS_ID_TOKEN_REQUEST_URL env variable\".",
       "Not every tool supports it yet; for those, keep stored secrets few, scoped and rotated."
     ],
     standard: { name: "OpenID Connect; platform features (GitHub Actions, GitLab CI ID tokens, AWS, Google Cloud workload identity federation)", note: "Supported by the major CI systems and clouds." }

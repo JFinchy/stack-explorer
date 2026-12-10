@@ -46,14 +46,14 @@ Non-functional:
 Redirects are tiny key lookups, so a key-value store with a read-through cache fits, and CloudFront can cache popular redirects at the edge. Writes are low enough for Lambda behind API Gateway; click counts go to a queue so redirects never wait on analytics.
 
 ### Architecture flow: Create a short link
-1. Browser → CloudFront: POST /links with the long URL
+1. Browser → CloudFront: POST /links with the long URL and an Idempotency-Key
 2. CloudFront → API + Lambda: Writes are never cached: forwarded to the API
-3. API + Lambda → ID ranges: Take the next number from a pre-allocated range and encode it in base62: aZ3x9
-4. API + Lambda → DynamoDB: PutItem code → URL, only if the code does not exist yet (conditional write)
-5. API + Lambda → Browser: 201 Created: sho.rt/aZ3x9
+3. API + Lambda → DynamoDB: Pick a random 7-character base62 code and PutItem only if that code does not exist yet (conditional write)
+4. API + Lambda → DynamoDB: On the rare collision the write is rejected: pick a new code and try again
+5. API + Lambda → Browser: 201 Created: sho.rt/aZ3x9k2. A retry with the same key returns the same code
 
 ### Architecture flow: Follow a short link
-1. Browser → CloudFront: GET /aZ3x9
+1. Browser → CloudFront: GET /aZ3x9k2
 2. CloudFront → API + Lambda: Not in the edge cache yet: ask the API
 3. API + Lambda → DAX cache: Look up the code in DAX: about 1 ms on a hit
 4. DAX cache → DynamoDB: On a miss, DAX reads DynamoDB and keeps the result

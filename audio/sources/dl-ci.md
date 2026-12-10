@@ -93,7 +93,7 @@ Saves downloaded dependencies and build outputs between CI runs, so a run only r
 
 **Gotchas:**
 - A cache key that never changes serves stale dependencies. Key on the lockfile hash.
-- Caches from untrusted pull requests can poison builds on main. Keep the main branch's cache separate.
+- A shared remote build cache (Turborepo, Nx, Bazel) written by untrusted pull requests can poison builds on main. Let only trusted branches write to it. GitHub Actions already scopes caches by branch; the risk there is pull_request_target workflows.
 - Hosts evict old caches when you exceed the size limit, so a run can suddenly be slow again.
 
 **Standard or tool:** Tool family (actions/cache, Turborepo and Nx remote caching, Bazel remote cache). Every CI system offers caching; monorepo tools add caching of task outputs.

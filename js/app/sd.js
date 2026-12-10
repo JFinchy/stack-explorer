@@ -26,87 +26,107 @@
     App.announce("Loaded the stack for “" + q.title + "” into the Infrastructure tab. " + picks.join("; ") + ".");
   };
 
-  // Architecture diagram: boxes on a 5 × 3 grid, one flow at a time, stepped through with Next / Previous / Play.
-  var COLW = 160, ROWH = 92, BW = 140, BH = 46;
+  // Architecture diagram: boxes on a 5 × 3 grid, one flow at a time, stepped through with Previous / Next / Play.
+  // Geometry comes from SE.diagramLayout (shared with check.mjs). Controls are built once per flow and updated in place,
+  // so keyboard focus and the live announcements survive every step.
   function sdDiagram(q, d) {
     var ws = App.state.widget, key = "diag:" + q.id;
     var st = ws[key] = ws[key] || { flow: d.flows[0].id, step: 0 };
     var wrap = h("div.sd-diag", { "data-diagram": q.id });
-    var timer = null;
-    function stop() { if (timer) { clearInterval(timer); timer = null; } }
-    function draw(focusKey) {
-      stop();
-      var flow = d.flows.filter(function (f) { return f.id === st.flow; })[0] || d.flows[0];
-      var steps = flow.steps, cur = Math.min(st.step, steps.length - 1);
-      var box = {}; d.nodes.forEach(function (n) { box[n.id] = { x: n.col * COLW + (COLW - BW) / 2 + 4, y: n.row * ROWH + 18, n: n }; });
-      var svg = SVGH.el("svg", { viewBox: "0 0 " + (5 * COLW + 8) + " " + (3 * ROWH + 20), "class": "sd-svg", "aria-hidden": "true" });
-      SVGH.el("defs", null, svg).innerHTML = '<marker id="sd-arrow-' + q.id + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>';
-      var lit = {};
-      steps.forEach(function (s, i) {
-        var a = box[s.from], b = box[s.to]; if (!a || !b) return;
-        var ax = a.x + BW / 2, ay = a.y + BH / 2, bx = b.x + BW / 2, by = b.y + BH / 2;
-        // clip the line to the box edges; offset return trips so A→B and B→A do not overlap
-        var dx = bx - ax, dy = by - ay, len = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / len, uy = dy / len;
-        function edge(cx, cy, sx, sy) { var tx = Math.abs(sx) > 1e-6 ? (BW / 2 + 4) / Math.abs(sx) : 1e9, ty = Math.abs(sy) > 1e-6 ? (BH / 2 + 4) / Math.abs(sy) : 1e9, t = Math.min(tx, ty); return [cx + sx * t, cy + sy * t]; }
-        var p1 = edge(ax, ay, ux, uy), p2 = edge(bx, by, -ux, -uy);
-        var back = steps.some(function (o, j) { return j < i && o.from === s.to && o.to === s.from; }) ? 7 : 0;
-        var ox = -uy * back, oy = ux * back;
-        var cls = "sd-edge" + (i === cur ? " current" : i < cur ? " done" : "");
-        var g = SVGH.el("g", { "class": cls }, svg);
-        SVGH.el("line", { x1: p1[0] + ox, y1: p1[1] + oy, x2: p2[0] + ox, y2: p2[1] + oy, "marker-end": "url(#sd-arrow-" + q.id + ")" }, g);
-        var mx = (p1[0] + p2[0]) / 2 + ox * 2, my = (p1[1] + p2[1]) / 2 + oy * 2;
-        SVGH.el("circle", { cx: mx, cy: my, r: 10 }, g);
-        SVGH.el("text", { x: mx, y: my + 4, "text-anchor": "middle" }, g).textContent = String(i + 1);
-        if (i === cur) { lit[s.from] = true; lit[s.to] = true; }
+    var timer = null, ui = {};
+    function flowOf() { return d.flows.filter(function (f) { return f.id === st.flow; })[0] || d.flows[0]; }
+    function label(id) { var n = d.nodes.filter(function (x) { return x.id === id; })[0]; return n ? n.label : id; }
+    function say(i) { var f = flowOf(); App.announce("Step " + (i + 1) + " of " + f.steps.length + ": " + label(f.steps[i].from) + " to " + label(f.steps[i].to) + ". " + f.steps[i].text); }
+    function stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (ui.play) { ui.play.textContent = "▶ Play all"; ui.play.setAttribute("aria-pressed", "false"); }
+    }
+    function svgFor(flow) {
+      var L = SE.diagramLayout(d, flow);
+      var svg = SVGH.el("svg", { viewBox: "0 0 " + L.width + " " + L.height, "class": "sd-svg", "aria-hidden": "true" });
+      var defs = SVGH.el("defs", null, svg);
+      ["todo", "done", "cur"].forEach(function (k) {
+        var m = SVGH.el("marker", { id: "sd-m-" + k + "-" + q.id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse", "class": "sd-m-" + k }, defs);
+        SVGH.el("path", { d: "M0,0 L10,5 L0,10 z" }, m);
       });
+      var edges = [], nodes = {};
+      // boxes first, then arrows and numbers on top, so nothing is hidden
       d.nodes.forEach(function (n) {
-        var b = box[n.id];
-        var g = SVGH.el("g", { "class": "sd-node" + (lit[n.id] ? " lit" : "") }, svg);
-        SVGH.el("rect", { x: b.x, y: b.y, width: BW, height: BH, rx: 8 }, g);
-        SVGH.el("text", { x: b.x + BW / 2, y: b.y + 19, "text-anchor": "middle", "class": "sd-icon" }, g).textContent = n.icon || "";
-        SVGH.el("text", { x: b.x + BW / 2, y: b.y + 37, "text-anchor": "middle" }, g).textContent = n.label;
+        var b = L.boxes[n.id], g = SVGH.el("g", { "class": "sd-node" }, svg);
+        SVGH.el("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 8 }, g);
+        SVGH.el("text", { x: b.x + b.w / 2, y: b.y + 19, "text-anchor": "middle", "class": "sd-icon" }, g).textContent = n.icon || "";
+        SVGH.el("text", { x: b.x + b.w / 2, y: b.y + 37, "text-anchor": "middle" }, g).textContent = n.label;
+        nodes[n.id] = g;
       });
+      L.edges.forEach(function (e, i) {
+        if (!e) return;
+        var g = SVGH.el("g", { "class": "sd-edge" }, svg);
+        var path = SVGH.el("path", { d: "M" + e.p0.x.toFixed(1) + " " + e.p0.y.toFixed(1) + " Q" + e.c.x.toFixed(1) + " " + e.c.y.toFixed(1) + " " + e.p2.x.toFixed(1) + " " + e.p2.y.toFixed(1), fill: "none" }, g);
+        SVGH.el("circle", { cx: e.num.x, cy: e.num.y, r: SE.diagramGeometry.R }, g);
+        SVGH.el("text", { x: e.num.x, y: e.num.y + 4, "text-anchor": "middle" }, g).textContent = String(i + 1);
+        edges.push({ g: g, path: path, from: e.from, to: e.to });
+      });
+      return { svg: svg, edges: edges, nodes: nodes };
+    }
+    function update(focusKey) {
+      var f = flowOf(), n = f.steps.length, cur = Math.max(0, Math.min(st.step, n - 1));
+      st.step = cur;
+      ui.pic.edges.forEach(function (e, i) {
+        var k = i === cur ? "cur" : i < cur ? "done" : "todo";
+        e.g.setAttribute("class", "sd-edge " + k);
+        e.path.setAttribute("marker-end", "url(#sd-m-" + k + "-" + q.id + ")");
+      });
+      Object.keys(ui.pic.nodes).forEach(function (id) { ui.pic.nodes[id].setAttribute("class", "sd-node" + (id === f.steps[cur].from || id === f.steps[cur].to ? " lit" : "")); });
+      Array.prototype.forEach.call(ui.list.children, function (li, i) {
+        li.className = i === cur ? "current" : "";
+        if (i === cur) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+      });
+      ui.count.textContent = "Step " + (cur + 1) + " of " + n;
+      ui.prev.disabled = cur === 0; ui.next.disabled = cur === n - 1;
+      // a button that just became disabled cannot keep focus: hand it to its partner
+      var want = focusKey && wrap.querySelector('[data-focus-key="' + focusKey + '"]');
+      if (want && want.disabled) want = want === ui.next ? ui.prev : ui.next;
+      if (want && !want.disabled) want.focus();
+    }
+    function build() {
+      stop();
+      var f = flowOf();
+      ui.pic = svgFor(f);
       wrap.innerHTML = "";
+      ui.prev = h("button.btn.small", { type: "button", "data-focus-key": "diag-prev:" + q.id, onclick: function () { stop(); st.step--; update("diag-prev:" + q.id); say(st.step); } }, "◀ Previous");
+      ui.next = h("button.btn.small", { type: "button", "data-focus-key": "diag-next:" + q.id, onclick: function () { stop(); st.step++; update("diag-next:" + q.id); say(st.step); } }, "Next ▶");
+      ui.count = h("span.sd-step-count", null, "");
+      ui.play = App.reducedMotion() ? null : h("button.btn.small", { type: "button", "aria-pressed": "false", "data-focus-key": "diag-play:" + q.id, onclick: function () { if (timer) stop(); else play(); } }, "▶ Play all");
       wrap.appendChild(h("div.sd-diag-bar", null,
-        h("div.mini-tabs", { role: "group", "aria-label": "Flow to show" }, d.flows.map(function (f) {
-          return h("button", { type: "button", "aria-pressed": f.id === flow.id ? "true" : "false", "data-focus-key": "diag-flow:" + q.id + ":" + f.id,
-            onclick: function () { st.flow = f.id; st.step = 0; draw("diag-flow:" + q.id + ":" + f.id); App.announce(f.label + ", step 1 of " + f.steps.length + ": " + f.steps[0].text); } }, f.label);
+        h("div.mini-tabs", { role: "group", "aria-label": "Flow to show" }, d.flows.map(function (fl) {
+          return h("button", { type: "button", "aria-pressed": fl.id === f.id ? "true" : "false", "data-focus-key": "diag-flow:" + q.id + ":" + fl.id,
+            onclick: function () { st.flow = fl.id; st.step = 0; build(); update("diag-flow:" + q.id + ":" + fl.id); App.announce(fl.label + ", " + fl.steps.length + " steps."); } }, fl.label);
         })),
-        h("div.sd-step-ctl", null,
-          h("button.btn.small", { type: "button", "data-focus-key": "diag-prev:" + q.id, disabled: cur === 0 ? true : null, onclick: function () { go(cur - 1, "diag-prev:" + q.id); } }, "◀ Previous"),
-          h("span.sd-step-count", { "aria-live": "polite" }, "Step " + (cur + 1) + " of " + steps.length),
-          h("button.btn.small", { type: "button", "data-focus-key": "diag-next:" + q.id, disabled: cur === steps.length - 1 ? true : null, onclick: function () { go(cur + 1, "diag-next:" + q.id); } }, "Next ▶"),
-          App.reducedMotion() ? null : h("button.btn.small", { type: "button", "data-focus-key": "diag-play:" + q.id, onclick: function () { play(); } }, "▶ Play all"))));
-      wrap.appendChild(h("div.sd-svg-scroll", null, svg));
-      wrap.appendChild(h("ol.sd-steps", { "aria-label": flow.label + ", steps" }, steps.map(function (s, i) {
-        var a = box[s.from] ? box[s.from].n.label : s.from, b = box[s.to] ? box[s.to].n.label : s.to;
-        return h("li" + (i === cur ? ".current" : ""), { "aria-current": i === cur ? "step" : null, "data-step": i },
-          h("button.linkish", { type: "button", "data-focus-key": "diag-step:" + q.id + ":" + i, onclick: function () { go(i, "diag-step:" + q.id + ":" + i); } },
-            h("strong", null, a + " → " + b + ": "), s.text));
-      })));
+        h("div.sd-step-ctl", null, ui.prev, ui.count, ui.next, ui.play)));
+      wrap.appendChild(h("div.sd-svg-scroll", null, ui.pic.svg));
+      ui.list = h("ol.sd-steps", { "aria-label": f.label + ", steps" }, f.steps.map(function (s, i) {
+        return h("li", { "data-step": i },
+          h("button.linkish", { type: "button", "data-focus-key": "diag-step:" + q.id + ":" + i, onclick: function () { stop(); st.step = i; update("diag-step:" + q.id + ":" + i); say(i); } },
+            h("strong", null, label(s.from) + " → " + label(s.to) + ": "), s.text));
+      }));
+      wrap.appendChild(ui.list);
       var links = d.nodes.filter(function (n) { return n.node && C.nodes[n.node]; });
       if (links.length) wrap.appendChild(h("p.sd-node-links", null, "Explain a box: ", links.map(function (n) {
         var full = App.nodeName(n.node);
         return h("button.btn.small", { type: "button", "data-node-link": n.node, title: full, "aria-label": "Explain " + n.label + (n.label !== full ? ": " + full : ""),
           onclick: function (e) { App.Modal.open(n.node, { opener: e.currentTarget, layer: C.nodes[n.node].layer }); } }, (n.icon ? n.icon + " " : "") + n.label);
       })));
-      if (focusKey) { var el = wrap.querySelector('[data-focus-key="' + focusKey + '"]'); if (el && !el.disabled) el.focus(); }
-    }
-    function go(i, focusKey) {
-      var flow = d.flows.filter(function (f) { return f.id === st.flow; })[0] || d.flows[0];
-      st.step = Math.max(0, Math.min(flow.steps.length - 1, i));
-      draw(focusKey);
-      App.announce("Step " + (st.step + 1) + " of " + flow.steps.length + ": " + flow.steps[st.step].text);
     }
     function play() {
-      var flow = d.flows.filter(function (f) { return f.id === st.flow; })[0] || d.flows[0];
-      st.step = 0; draw("diag-play:" + q.id);
+      var f = flowOf();
+      st.step = 0; update(null); say(0);
+      ui.play.textContent = "■ Stop"; ui.play.setAttribute("aria-pressed", "true");
       timer = setInterval(function () {
-        if (!document.body.contains(wrap) || st.step >= flow.steps.length - 1) { stop(); return; }
-        st.step++; var keep = timer; timer = null; draw(null); timer = keep;
-      }, 1800);
+        if (!document.body.contains(wrap) || st.step >= f.steps.length - 1) { stop(); return; }
+        st.step++; update(null); say(st.step);
+      }, 2200);
     }
-    draw(null);
+    build(); update(null);
     return wrap;
   }
 

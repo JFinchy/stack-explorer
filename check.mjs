@@ -286,7 +286,10 @@ for (const [fid, f] of Object.entries(C.flows)) {
       checkStatuses(s.statuses, sw, f.tab);
       checkCond(s.unless, `${sw} unless`); checkCond(s.when, `${sw} when`);
       if (s.turnFor !== undefined) ok(arr(s.turnFor) && s.turnFor.every((id) => (f.scenarios || []).some((x) => x.id === id)), `${sw}: turnFor lists an unknown scenario`);
-      for (const v of s.variants || []) { checkCond(v.when, `${sw} variant`); checkStatuses(v.statuses, `${sw} variant`, f.tab); }
+      for (const v of s.variants || []) {
+        checkCond(v.when, `${sw} variant`); checkStatuses(v.statuses, `${sw} variant`, f.tab);
+        if (v.turnFor !== undefined) ok(arr(v.turnFor) && v.turnFor.every((id) => (f.scenarios || []).some((x) => x.id === id)), `${sw} variant: turnFor lists an unknown scenario`);
+      }
       if (C.nodes[s.stop] && C.nodes[s.stop].kind === "wall" && s.egress === undefined) results.fail.push(`${sw}: walls must declare egress`);
     }
   };
@@ -563,6 +566,11 @@ for (const [qid, d] of Object.entries(C.diagrams || {})) {
     }
   }
   for (const id of ids) ok(used.has(id), `${w}: node "${id}" is not used by any step`);
+  // geometry: every arrow clears the other boxes and every step number has its own spot (SE.diagramLayout)
+  for (const f of d.flows || []) {
+    try { const L = SE.diagramLayout(d, f); ok(L.problems.length === 0, `${w}/${f.id}: layout ${L.problems.join("; ")}`); }
+    catch (e) { ok(false, `${w}/${f.id}: layout threw ${e.message}`); }
+  }
 }
 
 // ---------- delivery widget data and scenarios ----------
@@ -570,8 +578,9 @@ if (C.flows.delivery) {
   for (const id of C.pickers["git-strategy"].options) {
     const g = C.nodes[id] && C.nodes[id].extras && C.nodes[id].extras.graph;
     if (!ok(g && arr(g.lanes) && arr(g.commits) && arr(g.merges) && str(g.note), `${id}: extras.graph needs lanes, commits, merges, note`)) continue;
-    for (const c of g.commits) ok(c.lane >= 0 && c.lane < g.lanes.length && typeof c.x === "number", `${id}: commit ${JSON.stringify(c)} has a bad lane or x`);
-    for (const m of g.merges) ok(m.length === 4 && m[0] < g.lanes.length && m[2] < g.lanes.length, `${id}: merge ${JSON.stringify(m)} must be [fromLane, fromX, toLane, toX]`);
+    const lane = (l) => Number.isInteger(l) && l >= 0 && l < g.lanes.length;
+    for (const c of g.commits) ok(lane(c.lane) && typeof c.x === "number" && c.x >= 0, `${id}: commit ${JSON.stringify(c)} has a bad lane or x`);
+    for (const m of g.merges) ok(arr(m) && m.length === 4 && lane(m[0]) && lane(m[2]) && typeof m[1] === "number" && typeof m[3] === "number" && m[1] >= 0 && m[3] > m[1], `${id}: merge ${JSON.stringify(m)} must be [fromLane, fromX, toLane, toX] with toX after fromX`);
   }
   const calc = C.nodes["ver-changesets"].extras && C.nodes["ver-changesets"].extras.calc;
   if (ok(calc && arr(calc.packages) && arr(calc.changes), "ver-changesets: extras.calc needs packages and changes")) {
@@ -602,14 +611,38 @@ if (C.flows.delivery) {
       ok(fi > 0 && req.hops[fi + 1] && req.hops[fi + 1].node === "ci-build", `delivery ${change}/${strat}/${git}: parallel CI jobs converge at ci-build`);
     } catch (e) { ok(false, `delivery plan ${change}/${strat}/${git} threw: ${e.message}`); }
   }
-  for (const [sc, at] of Object.entries(TURN)) {
+  for (const [sc, at] of Object.entries(TURN)) for (const strat of C.pickers["deploy-strategy"].options) for (const git of C.pickers["git-strategy"].options) for (const ver of C.pickers.versioning.options) {
     const st = JSON.parse(JSON.stringify(base)); st.picks.change = "change-feature"; st.toggles["flag-rollout"] = true;
+    st.picks["deploy-strategy"] = strat; st.picks["git-strategy"] = git; st.picks.versioning = ver;
+    const w = `delivery scenario ${sc} (${strat}/${git}/${ver})`;
     try {
       const p = SE.plan(C, "delivery", st, { scenario: sc });
       const want = at.startsWith("slot:") ? st.picks[at.slice(5)] : at;
-      ok(p.turnaround && p.turnaround.at === want, `delivery scenario ${sc}: turns at ${want} (got ${p.turnaround && p.turnaround.at})`);
-    } catch (e) { ok(false, `delivery scenario ${sc} threw: ${e.message}`); }
+      ok(p.turnaround && p.turnaround.at === want, `${w}: turns at ${want} (got ${p.turnaround && p.turnaround.at})`);
+      ok(p.ret.every((h) => !h.fork) && p.ret[p.ret.length - 1].node === "change-feature", `${w}: feedback returns along the main lane to the change`);
+      if (sc === "ci-fail") {
+        const fork = p.segments.find((s) => s.id === "request").hops.find((h) => h.fork);
+        const cut = fork && fork.fork.find((b) => b.some((x) => x.node === "ci-test"));
+        const other = fork && fork.fork.find((b) => b !== cut);
+        ok(cut && cut[cut.length - 1].node === "ci-test" && other && other.length === 2, `${w}: the failing lane ends at ci-test and the other lane runs in full`);
+        ok(!p.forward.some((h) => h.node === "ci-build"), `${w}: nothing after the parallel jobs runs`);
+      }
+    } catch (e) { ok(false, `${w} threw: ${e.message}`); }
   }
+}
+
+// ---------- audio source packs match the Listen buttons ----------
+{
+  const layersArr = Array.isArray(C.layers) ? C.layers : Object.values(C.layers);
+  const want = new Set([...C.tabs.map((t) => "tab-" + t.id),
+    ...layersArr.filter((l) => l.tab === "infra" && l.id !== "realtime").map((l) => "infra-" + l.id),
+    ...layersArr.filter((l) => l.tab === "frontend" || l.tab === "delivery").map((l) => l.id),
+    ...layersArr.filter((l) => l.tab === "system-design").map((l) => "sd-" + l.id),
+    ...Object.keys(C.questions).map((q) => "sd-" + q.replace(/^q-/, ""))]);
+  const dir = path.join(ROOT, "audio", "sources");
+  const have = new Set(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "INDEX.md").map((f) => f.slice(0, -3)) : []);
+  for (const id of want) ok(have.has(id), `audio: no source pack audio/sources/${id}.md (run node tools/audio-sources.mjs)`);
+  for (const id of have) ok(want.has(id), `audio: source pack ${id}.md has no Listen button`);
 }
 
 // ---------- spec export ----------

@@ -92,12 +92,19 @@
           return h("tr", { "data-pkg": r.p.name, "data-next": r.next }, h("th", { scope: "row" }, h("code", null, r.p.name)), h("td", null, r.p.version),
             h("td", null, h("span.cs-bump.b-" + r.kind, null, r.kind)), h("td", null, h("strong", null, r.next)));
         }) : h("tr", null, h("td", { colspan: "4" }, "Nothing to release: no changesets selected.")))));
+      // CHANGELOG.md the way Changesets writes it: one heading per bump type, highest first
       var md = rows.map(function (r) {
-        return "## " + r.p.name + "@" + r.next + "\n\n### " + (r.kind === "major" ? "Major" : r.kind === "minor" ? "Minor" : "Patch") + " Changes\n\n" +
-          r.notes.map(function (c) { return "- " + c.summary; }).join("\n");
+        return "## " + r.p.name + "@" + r.next + "\n\n" + ["major", "minor", "patch"].map(function (k) {
+          var notes = r.notes.filter(function (c) { return c.bump === k; });
+          return notes.length ? "### " + k.charAt(0).toUpperCase() + k.slice(1) + " Changes\n\n" + notes.map(function (c) { return "- " + c.summary; }).join("\n") : null;
+        }).filter(Boolean).join("\n\n");
       }).join("\n\n");
+      var merged = rows.filter(function (r) { return r.notes.length > 1; });
+      var why = merged.length
+        ? merged.map(function (r) { return r.p.name + " has " + r.notes.map(function (c) { return "a " + c.bump; }).join(" and ") + ": that makes one " + r.kind + " release, " + r.p.version + " → " + r.next + "."; }).join(" ")
+        : "Each package gets the highest bump among its changesets. Tick two changes for the same package to see them combine into one release.";
       b.appendChild(h("div.readout", { "data-cs": "result" }, rows.length
-        ? [h("p", null, "The highest bump per package wins: two patches and a minor make one minor release."), h("pre.cs-md", null, md)]
+        ? [h("p", { "data-cs": "why" }, why), h("pre.cs-md", null, md)]
         : h("p", null, "Tick a changeset to see the release it produces.")));
       b.appendChild(learn("ver-changesets"));
     }
@@ -130,24 +137,24 @@
         var r = ex(id).rollout; if (!r) return;
         var ser = series(r, s.bad).slice(0, cols), isCur = id === cur;
         var peak = s.bad ? Math.max.apply(null, r.steps.slice(0, r.detectStep + 1)) : 100;
-        var area = s.bad ? ser.reduce(function (a, v) { return a + v; }, 0) * STEP_MIN / 100 : 0;
-        results.push({ id: id, peak: peak, area: area });
+        results.push({ id: id, peak: peak });
         var svg = S.el("svg", { viewBox: "0 0 " + (cols * 48) + " 92", "class": "rs-svg", role: "img",
           "aria-label": r.label + ": traffic on the new version per step: " + ser.map(function (v) { return v + "%"; }).join(", ") });
         ser.forEach(function (v, i) {
-          var x = i * 48 + 6, bh = Math.max(0, v) * 0.6, rolledBack = s.bad && i > r.detectStep;
+          var x = i * 48 + 6, bh = Math.max(0, v) * 0.6;
           S.el("rect", { x: x, y: 14, width: 36, height: 60, rx: 3, "class": "rs-old" }, svg);
-          if (bh) S.el("rect", { x: x, y: 74 - bh, width: 36, height: bh, rx: 3, "class": s.bad && !rolledBack ? "rs-bad" : "rs-new" }, svg);
+          // a bad version is bad until it reaches 0%, including while it is being rolled back
+          if (bh) S.el("rect", { x: x, y: 74 - bh, width: 36, height: bh, rx: 3, "class": s.bad ? "rs-bad" : "rs-new", "data-bar": s.bad ? "bad" : "new" }, svg);
           S.el("text", { x: x + 18, y: 10, "text-anchor": "middle", "class": "rs-pct" }, svg).textContent = v + "%";
           S.el("text", { x: x + 18, y: 88, "text-anchor": "middle", "class": "rs-t" }, svg).textContent = (i * STEP_MIN) + "m";
-          if (s.bad && i === r.detectStep) S.el("text", { x: x + 18, y: 50, "text-anchor": "middle", "class": "rs-flag" }, svg).textContent = "⚠";
+          if (s.bad && i === r.detectStep) S.el("text", { x: x + 18, y: 34, "text-anchor": "middle", "class": "rs-flag" }, svg).textContent = "⚠";
         });
         b.appendChild(h("figure.rs-fig" + (isCur ? ".current" : ""), { "data-rollout": id },
           h("figcaption", null, h("strong", null, r.label), isCur ? h("span.ht-badge", null, "your pick") : null,
             s.bad ? h("span.rs-peak", null, " · at most " + peak + "% of traffic hit the bad version") : null),
           svg, h("p.git-note", null, s.bad ? r.note : "Good version: traffic moves to the new version step by step until it serves 100%.")));
       });
-      b.appendChild(h("p.rs-key", { "aria-hidden": "true" }, h("i.rs-new"), "new version ", h("i.rs-bad"), "bad version still serving ", h("i.rs-old"), "old version"));
+      b.appendChild(h("p.rs-key", { "aria-hidden": "true" }, h("i.rs-new"), "new version ", h("i.rs-bad"), "bad version serving (until rolled back to 0%) ", h("i.rs-old"), "old version"));
       var best = results.slice().sort(function (a, b2) { return a.peak - b2.peak; })[0];
       b.appendChild(h("div.readout", { "data-rollout": "result" }, s.bad
         ? h("p", null, App.nodeName(best.id) + " limits the damage: at most " + best.peak + "% of traffic saw the bad version before the automatic rollback. Illustrative: one step = " + STEP_MIN + " minutes.")

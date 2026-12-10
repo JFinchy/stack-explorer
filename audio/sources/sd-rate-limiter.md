@@ -52,16 +52,17 @@ The hot path is one atomic counter update per request, so counters live in Elast
 1. API client → WAF rate rule: Coarse per-IP rule at the edge passes
 2. WAF rate rule → ALB: Forwarded to the load balancer
 3. ALB → Service + limiter: Request with the caller's API key
-4. Service + limiter → Limit rules: Limit for this plan, cached in memory and refreshed every 30 s
+4. Service + limiter → Rules (DynamoDB): Limit for this plan and endpoint, stored in DynamoDB and cached in memory for 30 s
 5. Service + limiter → Valkey counters: One Lua script refills the token bucket and takes a token, atomically
 6. Service + limiter → API client: 200 OK with RateLimit headers: 41 requests left
 
 ### Architecture flow: Request limited
-1. API client → ALB: A burst of requests from one API key
-2. ALB → Service + limiter: Each one reaches a service instance
-3. Service + limiter → Valkey counters: The bucket is empty: no token to take
-4. Service + limiter → API client: 429 Too Many Requests with Retry-After: 2
-5. Service + limiter → Usage records: Usage is written asynchronously for billing and dashboards
+1. API client → WAF rate rule: A burst from one API key, spread over many IPs, so the per-IP rule lets it through
+2. WAF rate rule → ALB: Forwarded to the load balancer
+3. ALB → Service + limiter: Each request reaches a service instance
+4. Service + limiter → Valkey counters: The bucket is empty: no token to take
+5. Service + limiter → API client: 429 Too Many Requests with Retry-After: 2
+6. Service + limiter → Usage records: Usage is written asynchronously for billing and dashboards
 
 ### Building blocks used
 - **Rate limiting:** The core of the design: a token bucket or sliding window counter per caller, with the refill math done inside one atomic script.
