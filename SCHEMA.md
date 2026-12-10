@@ -115,13 +115,14 @@ The *stack* is `{ picks: { pickerId: optionId }, toggles: { toggleId: bool } }`.
 
 ## 5. Flows (`CATALOG.flows[id]`)
 
-One flow per animated diagram: `infra`, and `fe-<persona>` for the Frontend tab.
+One flow per animated diagram: `infra`, `fe-<persona>` for the Frontend tab, and `delivery`.
 
 ```js
 CATALOG.flows.infra = {
   id: "infra", tab: "infra",
   origin: "slot:client",               // where pulses start
   dnsTtlSeconds: 15,
+  okStatus: "✓ live: the change reaches users",   // optional: success text when no scenario turns the flow around (default "200 OK")
   entryPoints: [ { node: "cloudfront", host: "d111111abcdef8.cloudfront.net" }, ... ], // first present one answers DNS
   scenarios: [ Scenario ],
   segments: [ Segment ]
@@ -150,19 +151,20 @@ CATALOG.flows.infra = {
 | `stop` | ref (node id or `slot:<picker>`) **(checked)** |
 | `egress` | return-lane behaviour: `pass` \| `skip` \| `evaluate` \| `auto` **(checked)**. Default `pass`. |
 | `egressLabel` | required for `evaluate` ("egress rules checked (stateless)") and `auto` ("reply allowed (stateful)") **(checked)** |
-| `statuses` | `{ ok: [], err: [] }`. ok entries start with a 1xx–3xx code; err entries start with a 4xx/5xx code or one of `TCP`, `TLS`, `DB`, `Throttle` **(checked)** |
+| `statuses` | `{ ok: [], err: [] }`. ok entries start with a 1xx–3xx code; err entries start with a 4xx/5xx code or one of `TCP`, `TLS`, `DB`, `Throttle`. On the Delivery tab they are check results instead: ok starts with `✓ `, err with `✗ ` **(checked)** |
+| `turnFor` | `[scenarioId]`: scenarios with `turnAt: "stop"` turn around at the first stop listing them, including stops inside a fork (that lane is cut there; the other lanes still run) **(checked)** |
 | `label` / `returnLabel` | text shown when the pulse arrives on the way in / on the way back |
 | `edgeCache` / `appCache` / `blocker` | where the matching scenario turns the request around |
 | `works` | the stop that does the work (side trips such as async events start here) |
 | `unless` / `when` | Condition: skip the stop when `unless` matches / when `when` does not |
 | `variants` | `[{ when, statuses?, label?, returnLabel?, egressLabel? }]` – first match merges over the stop |
-| `fork` | pipeline only: `[[Stop...], [Stop...]]` – parallel lanes that run at the same time; the next stop after the fork is where they converge |
+| `fork` | `[[Stop...], [Stop...]]` in a pipeline or request segment – parallel lanes that run at the same time; the next stop after the fork is where they converge. A request's return lane skips forks |
 
 A stop is skipped when its node is not on the page (absent, `appliesWhen` fails, its layer is
 hidden, or it is a `none` option), has `inPath: false`, is optional and switched off, matches
 `unless`, or fails `when`.
 
-**Scenario**: `{ id, label, turnAt?: "edgeCache"|"appCache"|"blocker", status, statusKind: "ok"|"err", when?, unless? }`
+**Scenario**: `{ id, label, turnAt?: "edgeCache"|"appCache"|"blocker"|"stop", status, statusKind: "ok"|"err", when?, unless? }` (`"stop"` uses the stops' `turnFor`)
 
 ---
 
@@ -195,6 +197,17 @@ CATALOG.widgets.dataloader = { id, tab, layer, title, intro };
 }
 ```
 
+**Question diagram** (`CATALOG.diagrams[questionId]`, added with `CATALOG.addQuestionDiagrams({...})` in `sd-diagrams.js`; every question needs one)
+
+```js
+{
+  nodes: [{ id: "api", label: "API + Lambda", icon: "λ", col: 2, row: 1, node: "lambda" }],  // col 0-4, row 0-2, one node per cell,
+                                                                                          // label ≤ 18 chars, node = optional catalog link
+  flows: [{ id: "create", label: "Create a short link",
+            steps: [{ from: "user", to: "cdn", text: "POST /links with the long URL" }] }]       // ≥ 3 steps; every node used (checked)
+}
+```
+
 ---
 
 ## 7. `extras` shapes used by widgets
@@ -213,6 +226,10 @@ CATALOG.widgets.dataloader = { id, tab, layer, title, intro };
 | `dataloader` | `demo: { query, withoutCalls: [..], withCall }` |
 | frontend storage options (`storage-*`) | `storage: { capacity, persistence, network, access, sentToServer }` – short strings for the storage matrix; `sentToServer` is `"yes"`/`"no"` plus a few words |
 | rendering options (`render-*`) | `timeline: { ttfb, fcp, lcp, tti, note }` – illustrative milliseconds on the same mid-range phone and 4G network, `fcp ≤ lcp`, `ttfb ≤ fcp`; `note` says what the visitor sees meanwhile |
+| branching options (`git-*`) | `graph: { lanes: [name], commits: [{ lane, x, label }], merges: [[fromLane, fromX, toLane, toX]], note }` – lane 0 is main |
+| `ver-changesets` | `calc: { packages: [{ name, version: "x.y.z" }], changes: [{ id, pkg, bump: "patch"\|"minor"\|"major", summary }] }` |
+| deploy strategies (`deploy-rolling`, `-bluegreen`, `-canary`) | `rollout: { label, steps: [pct rising to 100], detectStep, rollbackSteps, note }` – illustrative; one step = 5 minutes |
+| `flag-rollout` | `targeting: { users: [{ id, name, staff, country, plan, bucket: 0-99 }], countries: [..] }` |
 | `core-web-vitals` | `crp: { baseline: { lcp, inp, cls }, thresholds: { lcp: [good, poor], inp: [good, poor], cls: [good, poor] }, factors: [{ id, label, stage, delta: { lcp, inp, cls }, explain }] }` – factor ids `render-blocking-js`, `unoptimized-images`, `heavy-hydration`; `stage` is the engine node id where the pipeline stalls |
 
 ---

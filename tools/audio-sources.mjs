@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// Builds NotebookLM source packs: audio/sources/<id>.md, one per Listen button.
+// Each pack is plain Markdown made from window.CATALOG, so the audio says what the page says.
+// Usage: node tools/audio-sources.mjs        (writes every pack and audio/sources/INDEX.md)
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ctx = { console };
+ctx.window = ctx;
+vm.createContext(ctx);
+const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+for (const m of html.matchAll(/<script src="(js\/catalog\/[^"]+)"/g)) vm.runInContext(fs.readFileSync(path.join(ROOT, m[1]), "utf8"), ctx, { filename: m[1] });
+const C = ctx.CATALOG;
+const layers = Array.isArray(C.layers) ? C.layers : Object.values(C.layers);
+const layer = (id) => layers.find((l) => l.id === id);
+const tabTitle = (t) => (C.tabs.find((x) => x.id === t) || {}).title || t;
+const name = (id) => (C.nodes[id] ? C.nodes[id].name : id);
+
+const BASE = "Explain this to a curious developer who is new to the topic. Plain English, concrete examples, one analogy per idea. " +
+  "Say why each piece exists and what goes wrong without it. No sales talk, no product comparisons beyond what the source says. About 8–12 minutes.";
+
+function list(arr) { return (arr || []).map((x) => "- " + x).join("\n"); }
+function nodeSection(n) {
+  const out = [`### ${n.name}${n.short && n.short !== n.name ? ` (${n.short})` : ""}`];
+  if (n.plainEnglish) out.push(n.plainEnglish);
+  if (n.whyItExists) out.push("**Why it exists:** " + n.whyItExists);
+  if (n.analogy) out.push("**Analogy:** " + n.analogy);
+  if (n.option) {
+    if (n.option.summary) out.push("**As a choice:** " + n.option.summary);
+    if (n.option.pros) out.push("Pros:\n" + list(n.option.pros));
+    if (n.option.cons) out.push("Cons:\n" + list(n.option.cons));
+    if (n.option.bestFor) out.push("**Best for:** " + n.option.bestFor);
+  }
+  if (n.gotchas && n.gotchas.length) out.push("**Gotchas:**\n" + list(n.gotchas));
+  if (n.standard) out.push("**Standard or tool:** " + n.standard.name + (n.standard.note ? ". " + n.standard.note : ""));
+  if (n.aws && n.aws.name) out.push("**On AWS:** " + n.aws.name + (n.aws.note ? ". " + n.aws.note : ""));
+  if (n.gcp && n.gcp.name) out.push("**On Google Cloud:** " + n.gcp.name + (n.gcp.note ? ". " + n.gcp.note : ""));
+  return out.join("\n\n");
+}
+function layerBody(l) {
+  const out = [`## ${l.title}`, l.blurb];
+  (l.pickers || []).forEach((p) => { const pk = C.pickers[p]; if (pk) out.push(`**Choice on the page: ${pk.label}.** Options: ${pk.options.map(name).join(", ")}.`); });
+  (l.widgets || []).forEach((w) => { const wd = C.widgets[w]; if (wd) out.push(`**Interactive widget: ${wd.title}.** ${wd.intro || ""}`); });
+  const rules = C.rules.filter((r) => (r.layers || []).includes(l.id));
+  if (rules.length) out.push("**Warnings the page shows for some combinations:**\n" + list(rules.map((r) => r.text)));
+  Object.values(C.nodes).filter((n) => n.layer === l.id).forEach((n) => out.push(nodeSection(n)));
+  return out.join("\n\n");
+}
+function tabBody(tab) {
+  const out = [];
+  layers.filter((l) => l.tab === tab).forEach((l) => out.push(`- **${l.title}:** ${l.blurb}`));
+  const flows = Object.values(C.flows).filter((f) => f.tab === tab);
+  flows.forEach((f) => (f.scenarios || []).forEach((s) => out.push(`- Scenario "${s.label || s.id}"${s.status ? `: ends with ${s.status}` : ""}`)));
+  if (tab === "system-design") {
+    out.push("", "Each question card has requirements, a rough estimate, a recommended stack you can load into the Infrastructure tab, an architecture diagram stepped through flow by flow, trade-offs, failure modes and a scaling ladder.", "");
+    Object.values(C.questions).forEach((q) => out.push(`- **${q.title}:** ${q.prompt} Building blocks: ${q.blocks.map((b) => name(b.id)).join(", ")}.`));
+    out.push("", "Interactive widgets: " + Object.values(C.widgets).filter((w) => w.tab === "system-design").map((w) => `${w.title} (${w.intro || ""})`).join("; "));
+  }
+  return out.join("\n");
+}
+function questionBody(q) {
+  const out = [`## ${q.title}`, q.prompt,
+    "### Requirements\nFunctional:\n" + list(q.requirements.functional) + "\n\nNon-functional:\n" + list(q.requirements.nonFunctional),
+    "### Back-of-envelope (illustrative)\n" + list(q.estimate.assumptions) + "\n\n" + q.estimate.formulas.map((f) => `- ${f.label}: ${f.expr} → ${f.result}`).join("\n"),
+    "### Recommended stack\n" + Object.entries(q.stack.picks).map(([p, v]) => `- ${C.pickers[p] ? C.pickers[p].label : p}: ${name(v)}`).join("\n") + "\n\n" + q.stack.why];
+  const d = C.diagrams && C.diagrams[q.id];
+  if (d) d.flows.forEach((f) => {
+    const lab = (id) => (d.nodes.find((n) => n.id === id) || {}).label || id;
+    out.push(`### Architecture flow: ${f.label}\n` + f.steps.map((s, i) => `${i + 1}. ${lab(s.from)} → ${lab(s.to)}: ${s.text}`).join("\n"));
+  });
+  out.push("### Building blocks used\n" + q.blocks.map((b) => `- **${name(b.id)}:** ${b.why}`).join("\n"));
+  out.push("### Key trade-offs\n" + q.tradeoffs.map((t) => `- **${t.a} vs ${t.b}.** Pick ${t.a}: ${t.pickA} Pick ${t.b}: ${t.pickB}`).join("\n"));
+  out.push("### Where it breaks\n" + q.breaks.map((b) => `- **${b.title}.** ${b.detail} Handle it: ${b.mitigation}`).join("\n"));
+  out.push("### Scaling ladder\n" + q.ladder.map((l) => `- **About ${l.users} users:** ${l.changes.join("; ")}`).join("\n"));
+  return out.join("\n\n");
+}
+
+// id → { title, focus, body }
+const packs = [];
+const TAB_FOCUS = {
+  infra: "how a request travels from a client through the edge, auth, network, compute, caches and databases, and what each layer protects against",
+  "system-design": "how classic system design questions map onto a small set of reusable building blocks, and how to reason about trade-offs",
+  frontend: "how a page gets built, delivered, rendered and made interactive in the browser, and how each rendering strategy changes what users wait for",
+  delivery: "how a code change travels from a laptop through review, CI, versioning and deploy strategies to users, and how teams limit damage when it is bad"
+};
+for (const t of C.tabs) packs.push({ id: "tab-" + t.id, title: `${t.title} tab: overview`, focus: TAB_FOCUS[t.id] || t.title, body: `## The ${t.title} tab at a glance\n\n` + tabBody(t.id) });
+
+for (const l of layers.filter((x) => x.tab === "infra" && x.id !== "realtime")) {
+  const parts = [l];
+  if (l.id === "clients" && layer("realtime")) parts.push(layer("realtime"));
+  packs.push({ id: "infra-" + l.id, title: "Infrastructure: " + parts.map((p) => p.title).join(" and "), focus: l.blurb, body: parts.map(layerBody).join("\n\n") });
+}
+const bb = layer("building-blocks");
+if (bb) packs.push({ id: "sd-building-blocks", title: "System design: building blocks", focus: "the reusable techniques behind most system design answers, when to reach for each, and how they fail", body: layerBody(bb) });
+for (const q of Object.values(C.questions)) packs.push({ id: "sd-" + q.id.replace(/^q-/, ""), title: "System design: " + q.title, focus: "walk through this design question: requirements, the rough numbers, the architecture flow step by step, the trade-offs and where it breaks", body: questionBody(q) });
+for (const tab of ["frontend", "delivery"]) for (const l of layers.filter((x) => x.tab === tab)) packs.push({ id: l.id, title: tabTitle(tab) + ": " + l.title, focus: l.blurb, body: layerBody(l) });
+
+const dir = path.join(ROOT, "audio", "sources");
+fs.mkdirSync(dir, { recursive: true });
+for (const p of packs) {
+  const md = `# ${p.title}\n\n` +
+    `> Audio id: \`${p.id}\`. Save the NotebookLM audio as \`audio/${p.id}.m4a\` (or .mp3 / .wav).\n>\n` +
+    `> Suggested NotebookLM prompt: ${BASE} Focus on ${p.focus.charAt(0).toLowerCase() + p.focus.slice(1).replace(/\.$/, "")}.\n\n` +
+    p.body.trim() + "\n";
+  fs.writeFileSync(path.join(dir, p.id + ".md"), md);
+}
+fs.writeFileSync(path.join(dir, "INDEX.md"), "# Audio source packs\n\nGenerated by `node tools/audio-sources.mjs`. One pack per Listen button.\n\n| Audio id | Topic |\n|---|---|\n" +
+  packs.map((p) => `| [\`${p.id}\`](${p.id}.md) | ${p.title} |`).join("\n") + "\n");
+console.log(`${packs.length} source packs written to audio/sources/`);

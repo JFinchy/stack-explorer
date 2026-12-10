@@ -528,7 +528,7 @@
           self.label(ta.at, "↩ " + ta.status, ta.statusKind === "err" ? "err" : "ok", { ms: 2200 });
           self.emit("turnaround", ta);
         }
-        var status = ta ? ta.status : "200 OK";
+        var status = ta ? ta.status : (plan.okStatus || "200 OK");
         var kind = ta && ta.statusKind === "err" ? "err" : "ok";
         var jobs = [self.backward(seg, ret, run, status, kind)];
         if (n === 1) concurrent.forEach(function (cs) { jobs.push(self.playOneway(cs, run)); });

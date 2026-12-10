@@ -53,7 +53,7 @@ const SE = sandbox.SE;
 if (!C || !SE) { console.log("FATAL: CATALOG or SE missing"); process.exit(1); }
 
 // ---------- helpers ----------
-const TABS = ["infra", "system-design", "frontend"];
+const TABS = ["infra", "system-design", "frontend", "delivery"];
 const KINDS = ["component", "wall", "pattern"];
 const EGRESS = ["pass", "skip", "evaluate", "auto"];
 const SEG_KINDS = ["dns", "request", "token", "event", "connection", "dead", "build", "render"];
@@ -87,10 +87,15 @@ function checkCond(cond, where) {
   }
 }
 
-function checkStatuses(st, where) {
+function checkStatuses(st, where, tab) {
   if (st == null) return;
   ok(typeof st === "object", `${where}: statuses must be an object`);
   for (const k of Object.keys(st)) ok(k === "ok" || k === "err", `${where}: statuses key "${k}" must be ok or err`);
+  if (tab === "delivery") {   // pipeline check results, not HTTP codes
+    for (const s of st.ok || []) ok(/^✓ \S/.test(s), `${where}: delivery ok status "${s}" must start with "✓ "`);
+    for (const s of st.err || []) ok(/^✗ \S/.test(s), `${where}: delivery err status "${s}" must start with "✗ "`);
+    return;
+  }
   for (const s of st.ok || []) ok(/^[123]\d\d\b/.test(s), `${where}: ok status "${s}" must start with a 1xx-3xx code`);
   for (const s of st.err || []) ok(/^([45]\d\d\b|TCP\b|TLS\b|DB\b|Throttle\b)/.test(s), `${where}: err status "${s}" must start with a 4xx/5xx code or TCP/TLS/DB/Throttle`);
 }
@@ -176,7 +181,7 @@ for (const [id, n] of Object.entries(C.nodes)) {
     else ok(n.config.value && typeof n.config.value === "object", `${w}: ${n.config.format} config value must be an object`);
   }
   ok(arr(n.gotchas) && n.gotchas.length >= 2 && n.gotchas.length <= 6 && n.gotchas.every(str), `${w}: gotchas needs 2-6 strings`);
-  if (n.tab === "frontend") ok(n.standard && str(n.standard.name) && str(n.standard.note), `${w}: frontend nodes need standard {name, note}`);
+  if (n.tab === "frontend" || n.tab === "delivery") ok(n.standard && str(n.standard.name) && str(n.standard.note), `${w}: ${n.tab} nodes need standard {name, note}`);
   else ok(n.gcp && str(n.gcp.name) && str(n.gcp.note), `${w}: needs gcp {name, note}`);
   if (n.pathNote !== undefined) ok(n.inPath === false, `${w}: pathNote requires inPath: false`);
   if (n.inPath !== undefined) ok(typeof n.inPath === "boolean", `${w}: inPath must be boolean`);
@@ -278,9 +283,10 @@ for (const [fid, f] of Object.entries(C.flows)) {
       checkRef(s.stop, sw);
       if (s.egress !== undefined) ok(EGRESS.includes(s.egress), `${sw}: bad egress "${s.egress}"`);
       if (EGRESS_LABEL[s.egress]) ok(s.egressLabel === EGRESS_LABEL[s.egress], `${sw}: egress ${s.egress} needs egressLabel "${EGRESS_LABEL[s.egress]}"`);
-      checkStatuses(s.statuses, sw);
+      checkStatuses(s.statuses, sw, f.tab);
       checkCond(s.unless, `${sw} unless`); checkCond(s.when, `${sw} when`);
-      for (const v of s.variants || []) { checkCond(v.when, `${sw} variant`); checkStatuses(v.statuses, `${sw} variant`); }
+      if (s.turnFor !== undefined) ok(arr(s.turnFor) && s.turnFor.every((id) => (f.scenarios || []).some((x) => x.id === id)), `${sw}: turnFor lists an unknown scenario`);
+      for (const v of s.variants || []) { checkCond(v.when, `${sw} variant`); checkStatuses(v.statuses, `${sw} variant`, f.tab); }
       if (C.nodes[s.stop] && C.nodes[s.stop].kind === "wall" && s.egress === undefined) results.fail.push(`${sw}: walls must declare egress`);
     }
   };
@@ -301,9 +307,11 @@ for (const [fid, f] of Object.entries(C.flows)) {
     checkCond(sc.when, `${w} scenario ${sc.id}`);
     if (sc.unless) checkCond(sc.unless, `${w} scenario ${sc.id} unless`);
     if (sc.turnAt) {
-      ok(["edgeCache", "appCache", "blocker"].includes(sc.turnAt), `${w} scenario ${sc.id}: bad turnAt`);
-      ok(allStops.some((s) => s[sc.turnAt]), `${w} scenario ${sc.id}: no stop flagged ${sc.turnAt}`);
-      ok(str(sc.status) && /^[1-5]\d\d\b/.test(sc.status), `${w} scenario ${sc.id}: status must start with an HTTP code`);
+      ok(["edgeCache", "appCache", "blocker", "stop"].includes(sc.turnAt), `${w} scenario ${sc.id}: bad turnAt`);
+      if (sc.turnAt === "stop") ok(allStops.some((s) => (s.turnFor || []).includes(sc.id)), `${w} scenario ${sc.id}: no stop lists it in turnFor`);
+      else ok(allStops.some((s) => s[sc.turnAt]), `${w} scenario ${sc.id}: no stop flagged ${sc.turnAt}`);
+      if (f.tab === "delivery") ok(str(sc.status) && /^[✓✗] \S/.test(sc.status), `${w} scenario ${sc.id}: delivery status must start with ✓ or ✗`);
+      else ok(str(sc.status) && /^[1-5]\d\d\b/.test(sc.status), `${w} scenario ${sc.id}: status must start with an HTTP code`);
     }
   }
 }
@@ -344,7 +352,7 @@ for (const [id, q] of Object.entries(C.questions)) {
     Object.assign(st.picks, q.stack.picks);
     for (const t of q.stack.on || []) st.toggles[t] = true;
     for (const t of q.stack.off || []) st.toggles[t] = false;
-    const warns = C.rules.filter((r) => r.level === "warn" && SE.matches(C, r.when, st)).map((r) => r.id);
+    const warns = C.rules.filter((r) => r.level === "warn" && (r.tab === "infra" || r.tab === "system-design") && SE.matches(C, r.when, st)).map((r) => r.id);   // questions load an Infrastructure stack
     if (warns.length) warn(`${w}: recommended stack triggers warn rules: ${warns.join(", ")}`);
   }
   if (ok(arr(q.blocks) && q.blocks.length >= 3 && q.blocks.length <= 6, `${w}: needs 3-6 building blocks`)) {
@@ -528,6 +536,80 @@ if (C.flows["fe-human"] && !missingContent) {
     ok(hops.length === 3 && hops[1].fork && hops[1].fork.length === 2 && hops[2].node === "j", "engine: pipeline fork resolves into 2 branches converging at the next stop");
     ok(SE.flatHops(hops).length === 6, "engine: flatHops covers both branches");
   } catch (e) { ok(false, `engine fork plan threw: ${e.message}`); }
+}
+
+// ---------- system design diagrams ----------
+for (const qid of Object.keys(C.questions)) ok(C.diagrams && C.diagrams[qid], `question ${qid}: needs an architecture diagram (sd-diagrams.js)`);
+for (const [qid, d] of Object.entries(C.diagrams || {})) {
+  const w = `diagram ${qid}`;
+  if (!ok(C.questions[qid], `${w}: no such question`)) continue;
+  ok(arr(d.nodes) && d.nodes.length >= 3, `${w}: needs at least 3 nodes`);
+  const ids = new Set(), cells = new Set();
+  for (const n of d.nodes || []) {
+    ok(str(n.id) && !ids.has(n.id), `${w}: node id "${n.id}" missing or duplicate`); ids.add(n.id);
+    ok(str(n.label) && n.label.length <= 18, `${w}: node "${n.id}" label must be 1-18 characters to fit its box`);
+    ok(Number.isInteger(n.col) && n.col >= 0 && n.col <= 4 && Number.isInteger(n.row) && n.row >= 0 && n.row <= 2, `${w}: node "${n.id}" needs col 0-4 and row 0-2`);
+    ok(!cells.has(n.col + ":" + n.row), `${w}: two nodes share cell ${n.col},${n.row}`); cells.add(n.col + ":" + n.row);
+    if (n.node) ok(C.nodes[n.node], `${w}: node "${n.id}" links unknown catalog node "${n.node}"`);
+  }
+  ok(arr(d.flows) && d.flows.length >= 1, `${w}: needs at least one flow`);
+  const used = new Set();
+  for (const f of d.flows || []) {
+    ok(str(f.id) && str(f.label) && arr(f.steps) && f.steps.length >= 3, `${w}: flow "${f.id}" needs id, label and at least 3 steps`);
+    for (const st of f.steps || []) {
+      ok(ids.has(st.from) && ids.has(st.to) && st.from !== st.to, `${w}/${f.id}: step "${st.text}" must join two different known nodes`);
+      ok(str(st.text), `${w}/${f.id}: every step needs text`);
+      used.add(st.from); used.add(st.to);
+    }
+  }
+  for (const id of ids) ok(used.has(id), `${w}: node "${id}" is not used by any step`);
+}
+
+// ---------- delivery widget data and scenarios ----------
+if (C.flows.delivery) {
+  for (const id of C.pickers["git-strategy"].options) {
+    const g = C.nodes[id] && C.nodes[id].extras && C.nodes[id].extras.graph;
+    if (!ok(g && arr(g.lanes) && arr(g.commits) && arr(g.merges) && str(g.note), `${id}: extras.graph needs lanes, commits, merges, note`)) continue;
+    for (const c of g.commits) ok(c.lane >= 0 && c.lane < g.lanes.length && typeof c.x === "number", `${id}: commit ${JSON.stringify(c)} has a bad lane or x`);
+    for (const m of g.merges) ok(m.length === 4 && m[0] < g.lanes.length && m[2] < g.lanes.length, `${id}: merge ${JSON.stringify(m)} must be [fromLane, fromX, toLane, toX]`);
+  }
+  const calc = C.nodes["ver-changesets"].extras && C.nodes["ver-changesets"].extras.calc;
+  if (ok(calc && arr(calc.packages) && arr(calc.changes), "ver-changesets: extras.calc needs packages and changes")) {
+    const pk = new Set(calc.packages.map((p) => p.name));
+    for (const p of calc.packages) ok(/^\d+\.\d+\.\d+$/.test(p.version), `changeset package ${p.name}: version must be x.y.z`);
+    for (const c of calc.changes) ok(pk.has(c.pkg) && ["patch", "minor", "major"].includes(c.bump) && str(c.summary), `changeset ${c.id}: needs a known pkg, a bump and a summary`);
+  }
+  for (const id of C.pickers["deploy-strategy"].options) {
+    const r = C.nodes[id].extras && C.nodes[id].extras.rollout;
+    if (!ok(r && arr(r.steps) && r.steps.length >= 3, `${id}: extras.rollout needs at least 3 steps`)) continue;
+    ok(r.steps[r.steps.length - 1] === 100 && r.steps.every((v, i) => v >= 0 && v <= 100 && (i === 0 || v >= r.steps[i - 1])), `${id}: rollout steps must rise to 100`);
+    ok(Number.isInteger(r.detectStep) && r.detectStep < r.steps.length && r.rollbackSteps >= 1 && str(r.note) && str(r.label), `${id}: rollout needs detectStep, rollbackSteps, label, note`);
+  }
+  const tg = C.nodes["flag-rollout"].extras && C.nodes["flag-rollout"].extras.targeting;
+  if (ok(tg && arr(tg.users) && arr(tg.countries), "flag-rollout: extras.targeting needs users and countries")) {
+    for (const u of tg.users) ok(Number.isInteger(u.bucket) && u.bucket >= 0 && u.bucket < 100 && tg.countries.includes(u.country), `flag user ${u.id}: bucket 0-99 and a listed country`);
+  }
+  // every change × strategy starts at the change and reaches production; each scenario turns where it should
+  const TURN = { "review-changes": "pull-request", "ci-fail": "ci-test", "deploy-rollback": "slot:deploy-strategy", "kill-switch": "flag-rollout" };
+  const base = SE.defaultStack(C);
+  for (const change of C.pickers.change.options) for (const strat of C.pickers["deploy-strategy"].options) for (const git of C.pickers["git-strategy"].options) {
+    const st = JSON.parse(JSON.stringify(base)); st.picks.change = change; st.picks["deploy-strategy"] = strat; st.picks["git-strategy"] = git;
+    try {
+      const p = SE.plan(C, "delivery", st, { scenario: "ship" });
+      ok(p.forward[0].node === change && p.forward.some((h) => h.node === "env-production"), `delivery ${change}/${strat}/${git}: route starts at the change and reaches production`);
+      const req = p.segments.find((s) => s.id === "request");
+      const fi = req.hops.findIndex((h) => h.fork);
+      ok(fi > 0 && req.hops[fi + 1] && req.hops[fi + 1].node === "ci-build", `delivery ${change}/${strat}/${git}: parallel CI jobs converge at ci-build`);
+    } catch (e) { ok(false, `delivery plan ${change}/${strat}/${git} threw: ${e.message}`); }
+  }
+  for (const [sc, at] of Object.entries(TURN)) {
+    const st = JSON.parse(JSON.stringify(base)); st.picks.change = "change-feature"; st.toggles["flag-rollout"] = true;
+    try {
+      const p = SE.plan(C, "delivery", st, { scenario: sc });
+      const want = at.startsWith("slot:") ? st.picks[at.slice(5)] : at;
+      ok(p.turnaround && p.turnaround.at === want, `delivery scenario ${sc}: turns at ${want} (got ${p.turnaround && p.turnaround.at})`);
+    } catch (e) { ok(false, `delivery scenario ${sc} threw: ${e.message}`); }
+  }
 }
 
 // ---------- spec export ----------

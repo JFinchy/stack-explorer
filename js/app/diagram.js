@@ -11,6 +11,8 @@
   var ABBR = { "too many connections": "max conn", "failover in progress": "failover", "conditionalcheckfailed": "cond. fail",
     "provisionedthroughputexceeded": "throttled" };
   function compactStatus(s) {
+    var c = /^([✓✗])\s*([^:\s]+)/.exec(s);       // Delivery check results: "✓ pass", "✗ rollback"
+    if (c) return c[1] + " " + c[2].slice(0, 10);
     var m = /^(\d{3})\b/.exec(s);
     if (m) return m[1];
     var k = /^(\w+):\s*(.*)$/.exec(s);
@@ -174,7 +176,8 @@
     var out = [];
     (hop.statuses.ok || []).forEach(function (s) { out.push(h("span.pill.ok", { title: s }, h("span.code", null, compactStatus(s)), h("span.full", null, s))); });
     (hop.statuses.err || []).forEach(function (s) { out.push(h("span.pill.err", { title: s }, h("span.code", null, compactStatus(s)), h("span.full", null, s))); });
-    return h("div.pills", { role: "group", "aria-label": "Status codes at " + App.nodeName(id) }, h("span.sr-only", null, "Status codes: "), out);
+    var word = (this.cfg.pills && this.cfg.pills.word) || "Status codes";
+    return h("div.pills", { role: "group", "aria-label": word + " at " + App.nodeName(id) }, h("span.sr-only", null, word + ": "), out);
   };
 
   View.prototype.wall = function (id) {
@@ -251,6 +254,7 @@
     return h("section.band" + (layer.vpc ? ".vpc" : "") + (layer.deploy ? ".deploy" : ""), { id: "band-" + layer.id, "data-layer": layer.id, "aria-labelledby": "band-title-" + layer.id },
       h("div.band-head", null,
         h("h2", { id: "band-title-" + layer.id, tabindex: "-1" }, layer.title, layer.deploy ? h("span.band-tag", null, "deploy time · runs once, before any visitor") : null),
+        App.audioButton && layer.id !== "realtime" ? App.audioButton(App.audioIdForLayer(layer), layer.title) : null,
         h("p", null, layer.blurb)),
       h("div.band-diagram", null, extraTop, rows),
       h("div.band-controls", null, controls));
@@ -279,8 +283,9 @@
         h("div.legend-item", null, h("span.legend-swatch.sw-pattern"), "Dotted border = pattern: a technique, not a box you deploy"),
         h("div.legend-item", null, h("span.legend-swatch.sw-offpath"), "Dashed border = not on the request path"),
         hide.switch ? null : h("div.legend-item", null, h("span.legend-swatch.sw-switch"), "Switch = optional, turn it off to remove it"),
-        h("div.legend-item", null, h("span.pill.ok", null, "200"), h("span.pill.ok", null, "304"), "Status pills: 2xx/3xx success"),
-        h("div.legend-item", null, h("span.pill.err", null, "429"), h("span.pill.err", null, "502"), "Status pills: 4xx/5xx errors (hover a chip for full text)"),
+        (this.cfg.pills && this.cfg.pills.legend || [[["200", "304"], "Status pills: 2xx/3xx success"], [["429", "502"], "Status pills: 4xx/5xx errors (hover a chip for full text)"]]).map(function (row, i) {
+          return h("div.legend-item", null, row[0].map(function (t) { return h("span.pill." + (i ? "err" : "ok"), null, t); }), row[1]);
+        }),
         kinds.map(function (k) {
           var svg = document.createElementNS(SVGH.NS, "svg");
           svg.setAttribute("class", "legend-line"); svg.setAttribute("viewBox", "0 0 34 10"); svg.setAttribute("aria-hidden", "true");
@@ -355,10 +360,14 @@
       bands.forEach(function (l) { self.stage.appendChild(self.band(l)); });
       self.stage.appendChild(self.over); self.stage.appendChild(self.labels);
       var railEl = rail ? h("aside.rail", { "aria-labelledby": "band-title-" + rail.id, id: "band-" + rail.id },
-        h("h2", { id: "band-title-" + rail.id, tabindex: "-1" }, rail.title), h("p", null, rail.blurb),
+        h("h2", { id: "band-title-" + rail.id, tabindex: "-1" }, rail.title),
+        App.audioButton ? App.audioButton(App.audioIdForLayer(rail), rail.title) : null, h("p", null, rail.blurb),
         rail.rows.map(function (r) { return (r.nodes || []).map(function (ref) { return self.chip(ref, "rail"); }); })) : null;
       panel.innerHTML = "";
-      panel.appendChild(h("div.tab-intro", null, h("div", null, h("h1", { tabindex: "-1", "data-focus-key": "intro:" + self.tab }, cfg.title), h("p", null, cfg.intro)), cfg.introExtra ? cfg.introExtra() : null));
+      panel.appendChild(h("div.tab-intro", null, h("div", null,
+        h("div.intro-head", null, h("h1", { tabindex: "-1", "data-focus-key": "intro:" + self.tab }, cfg.title),
+          App.audioButton ? App.audioButton("tab-" + self.tab, "overview of the " + (C.tabs.filter(function (t) { return t.id === self.tab; })[0] || {}).title + " tab") : null),
+        h("p", null, cfg.intro)), cfg.introExtra ? cfg.introExtra() : null));
       var topEl = cfg.top ? cfg.top() : null;
       if (topEl) panel.appendChild(topEl);
       panel.appendChild(self.playbar());
@@ -462,11 +471,12 @@
 
   View.prototype.onFlowEvent = function (type, d) {
     if (!this.statusEl) return;
-    if (type === "hop" && d.phase === "forward") this.statusEl.textContent = ({ build: "Build", render: "Rendering", dns: "DNS", token: "Session cookie", event: "Server push" }[d.kind] || "Request") + " → " + App.nodeName(d.node);
-    else if (type === "hop" && d.phase === "return") this.statusEl.textContent = "Response ← " + App.nodeName(d.node);
+    var words = this.cfg.hopWords || {};
+    if (type === "hop" && d.phase === "forward") this.statusEl.textContent = (words[d.kind] || { build: "Build", render: "Rendering", dns: "DNS", token: "Session cookie", event: "Server push" }[d.kind] || "Request") + " → " + App.nodeName(d.node);
+    else if (type === "hop" && d.phase === "return") this.statusEl.textContent = (words.response || "Response") + " ← " + App.nodeName(d.node);
     else if (type === "dns") this.statusEl.textContent = "DNS answered: " + (d.entry ? App.nodeName(d.entry.node) : "");
     else if (type === "turnaround") this.statusEl.textContent = "Turned around at " + App.nodeName(d.at) + ": " + d.status;
-    else if (type === "done") this.statusEl.textContent = "Done: " + (this.plan.turnaround ? this.plan.turnaround.status : "200 OK") + ". Next request shortly.";
+    else if (type === "done") this.statusEl.textContent = "Done: " + (this.plan.turnaround ? this.plan.turnaround.status : (this.plan.okStatus || "200 OK")) + ". " + (this.cfg.nextText || "Next request shortly.");
     if (type === "hop" && App.state.follow && this.flow && d.node) {
       var el = this.flow.o.chipFor(d.node);
       if (el && (d.phase === "forward" || d.phase === "return" || d.phase === "pipeline")) {

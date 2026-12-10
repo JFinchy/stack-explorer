@@ -128,7 +128,7 @@
     var n = C.nodes[nodeId];
     var body = dlg.querySelector(".modal-body");
     var scroll = keepScroll && body ? body.scrollTop : 0;
-    var isFe = n.tab === "frontend";
+    var isFe = !!n.standard && !n.gcp;   // Frontend and Delivery explain the ecosystem standard, not a GCP equivalent
     var gcpOn = App.state.cloud === "gcp" && n.gcp;
     var titleName = gcpOn ? n.gcp.name : n.name;
     var connectsFrom = (n.connects.from || []).map(nodeLink).filter(Boolean);
@@ -147,7 +147,7 @@
       ]),
       section(5, SECTION_TITLES[4], App.renderConfig(n.config)),
       section(6, SECTION_TITLES[5], [statusLine(n.id), h("ul.gotchas", null, n.gotchas.map(function (g) { return h("li", null, g); }))]),
-      section(7, isFe ? "Ecosystem / browser standard" : "Google Cloud equivalent", [
+      section(7, isFe ? (n.tab === "delivery" ? "Ecosystem / tools and standards" : "Ecosystem / browser standard") : "Google Cloud equivalent", [
         h("p", null, h("strong", null, std.name)),
         h("p", null, std.note)
       ])

@@ -147,6 +147,26 @@ Interactive widgets on this tab:
 - Rendering & Hydration timeline: compare CSR vs. Streaming SSR vs. Islands (TTFB, FCP, TTI).
 - Storage & Caching matrix: compare Cookies, `localStorage`, `IndexedDB`, and Cache API by capacity, persistence, and network overhead.
 
+## Delivery tab scope
+
+A fourth tab, reachable at `#delivery` (`tab: "delivery"`): the developer lifecycle from a laptop to production, on the same engine.
+
+- Origin picker **Change**: new feature, hotfix, dependency update (bot). Each takes a different route (bots skip pre-commit hooks; only features end behind a flag; a hotfix under GitFlow branches from main).
+- Bands: Write and commit → Branches and pull requests (branching strategy picker: trunk-based, GitHub flow, GitFlow; merge queue switch) → Continuous integration (lint/tests and security/secret scans as **parallel lanes** converging at the build) → Versioning and release (Changesets, semantic-release, manual) → Deploy (CI push vs GitOps; rolling, blue/green, canary) → Progressive delivery (feature flags switch) → Observe and respond. Cross-cutting rail: DORA metrics, supply chain security, CI credentials with OIDC, platform engineering.
+- Statuses are check results, not HTTP codes: `✓ …` passed or released, `✗ …` failed, blocked or rolled back.
+- Scenarios turn the change back where it is stopped: review requests changes (pull request), a unit test fails (inside the CI fork; the other lane still runs), canary metrics breach and roll back, and the kill switch turns a released feature off without a deploy.
+- Side trips: the Version Packages PR (Changesets), infrastructure as code, and production metrics flowing to monitoring and on-call.
+- Widgets: branching strategies drawn as commit graphs, a Changesets calculator (highest bump per package wins, changelog preview), a rollout simulator (good vs bad version, traffic exposed before rollback), and feature flag targeting (staff rule, stable percentage buckets, countries, kill switch).
+- Every Delivery node's section 7 is "Ecosystem / tools and standards" (`standard`), as on the Frontend tab.
+
+## System design architecture diagrams
+
+Every question card opens with an architecture diagram: up to 15 boxes on a 5 × 3 grid and two flows (for example "Create a short link" and "Follow a short link"). Previous / Next / Play step through numbered arrows; the current step and its two boxes light up, done steps stay tinted. A numbered text list mirrors the diagram and is the accessible version; Play is hidden with motion off. Boxes that match catalog nodes are listed as "Explain a box" buttons that open the explainer.
+
+## Audio overviews
+
+A 🎧 Listen button on every tab title, band and System design question plays `audio/<id>.(m4a|mp3|wav)`: NotebookLM Audio Overviews made from the source packs in `audio/sources/` (`node tools/audio-sources.mjs`). Nothing loads until pressed; a missing file says "Audio not added yet". One audio plays at a time. Audio files are git-ignored by default.
+
 ## Interaction design
 
 - Clicking any component, wall, pattern or building block opens a modal with these sections, in order:

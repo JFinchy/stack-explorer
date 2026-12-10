@@ -45,7 +45,7 @@
     });
     if (prev !== id && views[prev] && views[prev].hide) views[prev].hide();
     show(id);
-    document.getElementById("cloud-toggle").hidden = id === "frontend";
+    document.getElementById("cloud-toggle").hidden = id === "frontend" || id === "delivery";
     if (opts.focus === "intro") { var h1 = panelOf(id).querySelector(".tab-intro h1"); if (h1) { h1.tabIndex = -1; h1.focus(); } }
     if (opts.scrollTo) { var el = document.getElementById(opts.scrollTo); if (el) { el.scrollIntoView({ block: "start" }); var hd = el.querySelector("h2"); if (hd) hd.focus({ preventScroll: true }); } }
   };
@@ -148,6 +148,7 @@
       p.appendChild(h("div.tab-intro", null, h("div", null, h("h1", null, "Frontend"), h("p", null, "The frontend lifecycle tab is being built."))));
     } };
     App.views.frontend = App.views.frontend || views.frontend;
+    if (App.deliveryView) { views.delivery = App.deliveryView(panelOf("delivery")); App.views.delivery = App.views.delivery || views.delivery; }
     initControls();
     App.on(onChange);
     App.switchTab(tabFromHash());

@@ -1,6 +1,8 @@
 # Stack Explorer
 
-**An interactive whiteboard sketch of the whole web stack: watch one request travel from a phone, through AWS, down to the database and back, then follow the same page through the browser's rendering engine.**
+**An interactive whiteboard sketch of the whole web stack: watch one request travel from a phone, through AWS, down to the database and back, follow the same page through the browser's rendering engine, then follow a code change from a laptop to production.**
+
+**Try it live: https://jfinchy.github.io/stack-explorer/**
 
 ![Infrastructure tab: the response pulse returns through the Internet Gateway while the stateless NACL re-checks its egress rules](docs/screenshots/infra-hero.png)
 
@@ -61,6 +63,24 @@ The end-to-end frontend lifecycle, from build and bundle through edge delivery, 
   <img src="docs/screenshots/frontend-web-vitals.png" width="620" alt="Core Web Vitals simulator with render-blocking JavaScript ticked: the pipeline stalls at DOM and LCP rises to 3.2 s">
 </p>
 
+### Delivery (`#delivery`)
+
+How a change reaches production: commit, branch and pull request, CI, versioning, deploy, progressive delivery, and what happens after release.
+
+- **Pick the change** (new feature, hotfix, dependency bot) and the strategies: trunk-based vs GitHub flow vs GitFlow, Changesets vs semantic-release, CI push vs GitOps, rolling vs blue/green vs canary, feature flags on or off.
+- **Scenarios** stop the change where it would really stop: review requests changes, a unit test fails while the security scan lane keeps running, canary metrics trigger a rollback, or the kill switch turns a released feature off without a deploy.
+- **Widgets.** Branching strategies drawn as commit graphs, a Changesets calculator with changelog preview, a rollout simulator that shows how much traffic each strategy exposes to a bad version, and a feature flag targeting table with stable percentage buckets.
+
+![Delivery tab: commit graphs for each branching strategy beside the CI lanes](docs/screenshots/delivery.png)
+
+### Architecture diagrams and audio
+
+Each System design question now opens with an architecture diagram you step through, with numbered arrows that light up in order and a matching text list.
+
+![Chat question: step 3 of 7 lit on the architecture diagram](docs/screenshots/system-design-diagram.png)
+
+Every tab, band and question has a **🎧 Listen** button for a NotebookLM audio overview. The source pack for each audio is generated from the catalog (`node tools/audio-sources.mjs`); see [`audio/README.md`](audio/README.md) to add your own.
+
 ### On a phone
 
 The layout reflows down to 390 px with no horizontal scrolling.
@@ -71,7 +91,7 @@ The layout reflows down to 390 px with no horizontal scrolling.
 
 ## Highlights
 
-- **Data-driven catalog.** 148 nodes, 12 questions, 18 pickers, 34 cross-layer rules and 5 flows, all in `window.CATALOG`. The UI holds no content of its own.
+- **Data-driven catalog.** 197 nodes, 12 questions with architecture diagrams, 23 pickers, 44 cross-layer rules and 6 flows across four tabs, all in `window.CATALOG`. The UI holds no content of its own.
 - **Route planner.** One function turns the current picks and toggles into an ordered route. It skips nodes that are off, not on the path, or excluded by a condition (for example, Lambda bypasses the private-subnet NACL).
 - **Personas.** The same engine routes four very different visitors through the Frontend tab, each with its own turnaround behavior.
 - **Parallel lanes.** The flow animator handles forks and convergence as well as linear request/response lanes.
@@ -91,7 +111,7 @@ catalog (js/catalog/)  →  planner (js/engine/core.js)  →  flow animator (js/
 1. **Catalog.** `js/catalog/` defines nodes, layers, pickers, toggles, rules, flows and questions. Each content file calls `CATALOG.addNodes({...})` and nothing else.
 2. **Planner.** `SE.plan` in `js/engine/core.js` resolves the current stack into lanes: the forward route, the return route with per-stop egress behavior, DNS, token and async side trips, and turnarounds. `SE.spec` produces the exported JSON.
 3. **Flow animator.** `js/engine/flow.js` draws the planned lanes in SVG and plays pulses along them, with pauses at each hop, floating labels, status pills and parallel forks.
-4. **Views.** `js/app/` renders the three tabs, the pickers, the seven-section modal, the Stack Summary, the Concept index and the widgets, all from catalog data.
+4. **Views.** `js/app/` renders the four tabs, the pickers, the seven-section modal, the Stack Summary, the Concept index and the widgets, all from catalog data.
 
 The data contract is in [`SCHEMA.md`](SCHEMA.md). The product spec, the source of truth for behavior, is in [`docs/SPEC.md`](docs/SPEC.md).
 

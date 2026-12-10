@@ -82,7 +82,7 @@ async function main() {
   // 4. no horizontal overflow
   if (!GROUPS.length || GROUPS.includes("overflow")) {
     for (const w of [390, 768, 1024]) {
-      for (const hash of ["", "#system-design", "#frontend"]) {
+      for (const hash of ["", "#system-design", "#frontend", "#delivery"]) {
         await load(hash, w, 900);
         await sleep(300);
         // body has overflow-x:hidden, so also measure body and the lane SVGs, which would otherwise hide overflow
@@ -102,7 +102,7 @@ async function main() {
     const dir = path.join(os.homedir(), ".claude", "captures");
     fs.mkdirSync(dir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    for (const [hash, name] of [["", "infrastructure"], ["#system-design", "system-design"], ["#frontend", "frontend"]]) {
+    for (const [hash, name] of [["", "infrastructure"], ["#system-design", "system-design"], ["#frontend", "frontend"], ["#delivery", "delivery"]]) {
       await load(hash, 1440, 900);
       await sleep(1500);
       evalJs("Object.values(App.views).forEach(v => v && v.pause && v.pause()); true");

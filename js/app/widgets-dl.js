@@ -1,0 +1,208 @@
+/* Delivery tab widgets: branching strategies, Changesets calculator, rollout simulator, feature flag targeting.
+   Data comes from CATALOG extras (git-* graph, ver-changesets calc, deploy-* rollout, flag-rollout targeting).
+   Everything is static drawing plus controls, so it works the same with motion off. */
+(function (root) {
+  "use strict";
+  var App = root.App, C = App.C, h = App.h, S = root.SVGH;
+  var W = App.widgets;
+  function ws(id) { return (App.state.widget[id] = App.state.widget[id] || {}); }
+  function ex(id) { return (C.nodes[id] && C.nodes[id].extras) || {}; }
+  function learn(id, text) { return h("button.linkish", { type: "button", onclick: function (e) { App.Modal.open(id, { opener: e.currentTarget }); } }, text || "Learn more about " + App.nodeName(id)); }
+  // redraw one widget in place, keeping keyboard focus on the same control
+  function redraw(box, fn) {
+    var key = document.activeElement && box.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus-key") : null;
+    box.innerHTML = "";
+    fn(box);
+    if (key) { var el = box.querySelector('[data-focus-key="' + key + '"]'); if (el) el.focus(); }
+  }
+
+  // 1. Branching strategies --------------------------------------------------------
+  var LANE_COLORS = ["#60a5fa", "#f472b6", "#fbbf24", "#34d399", "#a78bfa"];
+  function graphSvg(g, title) {
+    var LX = 92, DX = 78, DY = 30, top = 22;
+    var maxX = Math.max.apply(null, g.commits.map(function (c) { return c.x; }).concat([6]));
+    var w = LX + (maxX + 0.6) * DX, hgt = top + g.lanes.length * DY + 6;
+    var svg = S.el("svg", { viewBox: "0 0 " + Math.round(w) + " " + hgt, "class": "git-svg", role: "img", "aria-label": title + ": " + g.note });
+    function px(x) { return LX + x * DX; }
+    function py(l) { return top + l * DY + DY / 2; }
+    g.lanes.forEach(function (name, l) {
+      var xs = g.commits.filter(function (c) { return c.lane === l; }).map(function (c) { return c.x; });
+      g.merges.forEach(function (m) { if (m[0] === l) xs.push(m[1]); if (m[2] === l) xs.push(m[3]); });
+      var x0 = l === 0 ? 0.2 : Math.min.apply(null, xs), x1 = l === 0 ? maxX + 0.4 : Math.max.apply(null, xs);
+      S.el("text", { x: 6, y: py(l) + 4, "class": "git-lane-name" }, svg).textContent = name;
+      S.el("line", { x1: px(x0), y1: py(l), x2: px(x1), y2: py(l), stroke: LANE_COLORS[l % 5], "stroke-width": 3, opacity: l === 0 ? 1 : 0.8 }, svg);
+    });
+    g.merges.forEach(function (m) {
+      var x1 = px(m[1]), y1 = py(m[0]), x2 = px(m[3]), y2 = py(m[2]), mx = (x1 + x2) / 2;
+      S.el("path", { d: "M" + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + x2 + " " + y2, fill: "none", stroke: LANE_COLORS[m[2] % 5], "stroke-width": 2, "stroke-dasharray": "4 3" }, svg);
+    });
+    g.commits.forEach(function (c) {
+      S.el("circle", { cx: px(c.x), cy: py(c.lane), r: 7, fill: "#0b1020", stroke: LANE_COLORS[c.lane % 5], "stroke-width": 3 }, svg);
+      if (c.label) S.el("text", { x: px(c.x), y: py(c.lane) - 11, "text-anchor": "middle", "class": "git-commit-label" }, svg).textContent = c.label;
+    });
+    return svg;
+  }
+  W["git-graph"] = function (box) {
+    var cur = App.state.stack.picks["git-strategy"];
+    C.pickers["git-strategy"].options.forEach(function (id) {
+      var g = ex(id).graph; if (!g) return;
+      var isCur = id === cur;
+      box.appendChild(h("figure.git-fig" + (isCur ? ".current" : ""), { "data-git": id },
+        h("figcaption", null, h("strong", null, App.nodeName(id)), isCur ? h("span.ht-badge", null, "your pick")
+          : h("button.btn.small", { type: "button", "data-focus-key": "git-use:" + id, onclick: function () { App.pendingFocus = "git-use:" + id; App.setPick("git-strategy", id); } }, "Use this")),
+        h("div.git-scroll", null, graphSvg(g, App.nodeName(id))),
+        h("p.git-note", null, g.note)));
+    });
+    box.appendChild(learn(cur));
+  };
+
+  // 2. Changesets calculator --------------------------------------------------------
+  var ORDER = { patch: 1, minor: 2, major: 3 };
+  function bump(v, kind) {
+    var p = v.split(".").map(Number);
+    if (kind === "major") return (p[0] + 1) + ".0.0";
+    if (kind === "minor") return p[0] + "." + (p[1] + 1) + ".0";
+    return p[0] + "." + p[1] + "." + (p[2] + 1);
+  }
+  W["changeset-calc"] = function (box) {
+    var calc = ex("ver-changesets").calc, s = ws("changeset-calc");
+    if (!s.on) s.on = { c1: true, c2: true };
+    function draw(b) {
+      var picked = calc.changes.filter(function (c) { return s.on[c.id]; });
+      b.appendChild(h("fieldset.cs-list", null, h("legend", null, "Changeset files merged since the last release"),
+        calc.changes.map(function (c) {
+          return h("label.cs-item", null, h("input", { type: "checkbox", "data-focus-key": "cs:" + c.id, "data-cs": c.id, checked: s.on[c.id] ? true : null,
+            onchange: function (e) {
+              s.on[c.id] = e.target.checked;
+              redraw(b, draw);
+              var out = Array.prototype.map.call(b.querySelectorAll("tr[data-pkg]"), function (tr) { return tr.getAttribute("data-pkg") + " " + tr.getAttribute("data-next"); });
+              App.announce(out.length ? "Next versions: " + out.join(", ") + "." : "Nothing to release.");
+            } }),
+            " ", h("code", null, c.pkg), " ", h("span.cs-bump.b-" + c.bump, null, c.bump), " ", c.summary);
+        })));
+      var rows = calc.packages.map(function (p) {
+        var mine = picked.filter(function (c) { return c.pkg === p.name; });
+        if (!mine.length) return null;
+        var top = mine.reduce(function (a, c) { return ORDER[c.bump] > ORDER[a] ? c.bump : a; }, "patch");
+        return { p: p, kind: top, next: bump(p.version, top), notes: mine };
+      }).filter(Boolean);
+      b.appendChild(h("table.cs-table", null, h("caption.sr-only", null, "Version bumps"),
+        h("thead", null, h("tr", null, ["Package", "Now", "Bump", "Next"].map(function (t) { return h("th", { scope: "col" }, t); }))),
+        h("tbody", null, rows.length ? rows.map(function (r) {
+          return h("tr", { "data-pkg": r.p.name, "data-next": r.next }, h("th", { scope: "row" }, h("code", null, r.p.name)), h("td", null, r.p.version),
+            h("td", null, h("span.cs-bump.b-" + r.kind, null, r.kind)), h("td", null, h("strong", null, r.next)));
+        }) : h("tr", null, h("td", { colspan: "4" }, "Nothing to release: no changesets selected.")))));
+      var md = rows.map(function (r) {
+        return "## " + r.p.name + "@" + r.next + "\n\n### " + (r.kind === "major" ? "Major" : r.kind === "minor" ? "Minor" : "Patch") + " Changes\n\n" +
+          r.notes.map(function (c) { return "- " + c.summary; }).join("\n");
+      }).join("\n\n");
+      b.appendChild(h("div.readout", { "data-cs": "result" }, rows.length
+        ? [h("p", null, "The highest bump per package wins: two patches and a minor make one minor release."), h("pre.cs-md", null, md)]
+        : h("p", null, "Tick a changeset to see the release it produces.")));
+      b.appendChild(learn("ver-changesets"));
+    }
+    draw(box);
+  };
+
+  // 3. Rollout simulator ------------------------------------------------------------
+  var STEP_MIN = 5;   // illustrative minutes per step
+  function series(r, bad) {
+    if (!bad) return r.steps.slice();
+    var out = r.steps.slice(0, r.detectStep + 1), peak = out[out.length - 1];
+    for (var i = 1; i <= r.rollbackSteps; i++) out.push(Math.round(peak * (1 - i / r.rollbackSteps)));
+    while (out.length < r.steps.length + 1) out.push(0);
+    return out;
+  }
+  W["rollout-sim"] = function (box) {
+    var s = ws("rollout-sim"), cur = App.state.stack.picks["deploy-strategy"];
+    function draw(b) {
+      b.appendChild(h("div.rs-controls", { role: "group", "aria-label": "Version quality" },
+        [["good", "Ship a good version"], ["bad", "Ship a bad version"]].map(function (o) {
+          var on = (s.bad ? "bad" : "good") === o[0];
+          return h("button.btn.small" + (on ? ".primary" : ""), { type: "button", "aria-pressed": on ? "true" : "false", "data-focus-key": "rs:" + o[0],
+            onclick: function () {
+              s.bad = o[0] === "bad"; redraw(b, draw);
+              App.announce(s.bad ? "Bad version: canary exposes the fewest users before rollback." : "Good version: every strategy reaches 100%.");
+            } }, o[1]);
+        })));
+      var cols = 6, results = [];
+      C.pickers["deploy-strategy"].options.forEach(function (id) {
+        var r = ex(id).rollout; if (!r) return;
+        var ser = series(r, s.bad).slice(0, cols), isCur = id === cur;
+        var peak = s.bad ? Math.max.apply(null, r.steps.slice(0, r.detectStep + 1)) : 100;
+        var area = s.bad ? ser.reduce(function (a, v) { return a + v; }, 0) * STEP_MIN / 100 : 0;
+        results.push({ id: id, peak: peak, area: area });
+        var svg = S.el("svg", { viewBox: "0 0 " + (cols * 48) + " 92", "class": "rs-svg", role: "img",
+          "aria-label": r.label + ": traffic on the new version per step: " + ser.map(function (v) { return v + "%"; }).join(", ") });
+        ser.forEach(function (v, i) {
+          var x = i * 48 + 6, bh = Math.max(0, v) * 0.6, rolledBack = s.bad && i > r.detectStep;
+          S.el("rect", { x: x, y: 14, width: 36, height: 60, rx: 3, "class": "rs-old" }, svg);
+          if (bh) S.el("rect", { x: x, y: 74 - bh, width: 36, height: bh, rx: 3, "class": s.bad && !rolledBack ? "rs-bad" : "rs-new" }, svg);
+          S.el("text", { x: x + 18, y: 10, "text-anchor": "middle", "class": "rs-pct" }, svg).textContent = v + "%";
+          S.el("text", { x: x + 18, y: 88, "text-anchor": "middle", "class": "rs-t" }, svg).textContent = (i * STEP_MIN) + "m";
+          if (s.bad && i === r.detectStep) S.el("text", { x: x + 18, y: 50, "text-anchor": "middle", "class": "rs-flag" }, svg).textContent = "⚠";
+        });
+        b.appendChild(h("figure.rs-fig" + (isCur ? ".current" : ""), { "data-rollout": id },
+          h("figcaption", null, h("strong", null, r.label), isCur ? h("span.ht-badge", null, "your pick") : null,
+            s.bad ? h("span.rs-peak", null, " · at most " + peak + "% of traffic hit the bad version") : null),
+          svg, h("p.git-note", null, s.bad ? r.note : "Good version: traffic moves to the new version step by step until it serves 100%.")));
+      });
+      b.appendChild(h("p.rs-key", { "aria-hidden": "true" }, h("i.rs-new"), "new version ", h("i.rs-bad"), "bad version still serving ", h("i.rs-old"), "old version"));
+      var best = results.slice().sort(function (a, b2) { return a.peak - b2.peak; })[0];
+      b.appendChild(h("div.readout", { "data-rollout": "result" }, s.bad
+        ? h("p", null, App.nodeName(best.id) + " limits the damage: at most " + best.peak + "% of traffic saw the bad version before the automatic rollback. Illustrative: one step = " + STEP_MIN + " minutes.")
+        : h("p", null, "All three reach 100%. The difference only shows when something goes wrong: switch to a bad version.")));
+      b.appendChild(learn(cur));
+    }
+    draw(box);
+  };
+
+  // 4. Feature flag targeting -------------------------------------------------------
+  W["flag-targeting"] = function (box) {
+    var t = ex("flag-rollout").targeting, s = ws("flag-targeting");
+    if (s.pct == null) { s.pct = 10; s.staff = true; s.kill = false; s.countries = {}; t.countries.forEach(function (c) { s.countries[c] = true; }); }
+    function decide(u) {
+      if (s.kill) return [false, "kill switch is on"];
+      if (s.staff && u.staff) return [true, "staff rule"];
+      if (!s.countries[u.country]) return [false, u.country + " not targeted"];
+      return u.bucket < s.pct ? [true, "bucket " + u.bucket + " < " + s.pct + "%"] : [false, "bucket " + u.bucket + " ≥ " + s.pct + "%"];
+    }
+    function summary() { var n = t.users.filter(function (u) { return decide(u)[0]; }).length; return n + " of " + t.users.length + " users see the new checkout"; }
+    function draw(b) {
+      var pctOut = h("output", { "for": "ft-pct", "data-ft": "pct-out" }, s.pct + "%");
+      b.appendChild(h("div.ft-controls", null,
+        h("label.ft-row", null, h("input", { type: "checkbox", "data-focus-key": "ft:staff", checked: s.staff ? true : null,
+          onchange: function (e) { s.staff = e.target.checked; redraw(b, draw); App.announce(summary() + "."); } }), " Staff always get it (internal testing first)"),
+        h("div.ft-row", null, h("label", { "for": "ft-pct" }, "Percentage rollout "),
+          h("input", { type: "range", id: "ft-pct", min: 0, max: 100, step: 5, value: s.pct, "data-focus-key": "ft:pct",
+            oninput: function (e) { s.pct = +e.target.value; pctOut.textContent = s.pct + "%"; update(b); },
+            onchange: function () { App.announce(summary() + "."); } }), " ", pctOut),
+        h("fieldset.ft-countries", null, h("legend", null, "Countries"), t.countries.map(function (c) {
+          return h("label", null, h("input", { type: "checkbox", "data-focus-key": "ft:c:" + c, checked: s.countries[c] ? true : null,
+            onchange: function (e) { s.countries[c] = e.target.checked; update(b); App.announce(summary() + "."); } }), " " + c);
+        })),
+        h("button.btn.small" + (s.kill ? ".danger" : ""), { type: "button", "aria-pressed": s.kill ? "true" : "false", "data-focus-key": "ft:kill",
+          onclick: function () { s.kill = !s.kill; redraw(b, draw); App.announce(s.kill ? "Kill switch on: nobody sees the new checkout. No deploy needed." : "Kill switch off. " + summary() + "."); } },
+          s.kill ? "Kill switch is ON: turn it off" : "Kill switch")));
+      b.appendChild(h("div.table-scroll", { tabindex: "0", role: "region", "aria-label": "Who sees the new checkout" },
+        h("table.ft-table", null, h("caption.sr-only", null, "Flag decision per user"),
+          h("thead", null, h("tr", null, ["User", "Country", "Plan", "Bucket", "Sees new checkout?", "Why"].map(function (x) { return h("th", { scope: "col" }, x); }))),
+          h("tbody", { "data-ft": "body" }))));
+      b.appendChild(h("div.readout", { "data-ft": "result", "aria-live": "off" }));
+      b.appendChild(h("p.widget-intro", null, "Each user's bucket (0–99) comes from hashing their id with the flag name, so it never changes: raising the percentage from 10% to 25% only adds users, nobody flips back."));
+      b.appendChild(learn("flag-rollout"));
+      update(b);
+    }
+    function update(b) {
+      var body = b.querySelector('[data-ft="body"]'); if (!body) return;
+      body.innerHTML = "";
+      t.users.forEach(function (u) {
+        var d = decide(u);
+        body.appendChild(h("tr" + (d[0] ? ".on" : ""), { "data-user": u.id }, h("th", { scope: "row" }, u.name), h("td", null, u.country), h("td", null, u.plan),
+          h("td", null, String(u.bucket)), h("td", null, d[0] ? "✓ yes" : "✗ no"), h("td", null, d[1])));
+      });
+      b.querySelector('[data-ft="result"]').textContent = summary() + (s.kill ? ". The kill switch overrides every rule, instantly, without a deploy." : ".");
+    }
+    draw(box);
+  };
+})(window);

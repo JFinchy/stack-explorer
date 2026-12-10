@@ -175,7 +175,8 @@
         node: id, ref: s.stop,
         egress: v.egress || "pass", egressLabel: v.egressLabel || null,
         statuses: v.statuses || null, label: v.label || null, returnLabel: v.returnLabel || null,
-        works: !!v.works, edgeCache: !!v.edgeCache, appCache: !!v.appCache, blocker: !!v.blocker
+        works: !!v.works, edgeCache: !!v.edgeCache, appCache: !!v.appCache, blocker: !!v.blocker,
+        turnFor: v.turnFor || null
       };
     }
     function resolveStops(stops, requirePath) {
@@ -200,7 +201,7 @@
     var origin = SE.resolveRef(C, stack, flow.origin);
     var plan = {
       flowId: flowId, tab: flow.tab, origin: origin, scenario: scenario, scenarioFallback: scenarioFallback,
-      scenarios: scenarios, dnsTtlSeconds: flow.dnsTtlSeconds || 0,
+      scenarios: scenarios, dnsTtlSeconds: flow.dnsTtlSeconds || 0, okStatus: scenario.statusKind === "ok" && !scenario.turnAt ? (flow.okStatus || null) : null,
       entry: entry ? { node: entry.node, host: entry.host, name: nodeName(C, entry.node) } : null,
       segments: [], turnaround: null, forward: [], ret: [], works: null
     };
@@ -223,16 +224,33 @@
       if (seg.type === "request" || seg.type === "pipeline") {
         out.hops = resolveStops(seg.stops, true);
         if (seg.type === "request") {
-          var turnAt = scenario.turnAt, idx = -1;
-          if (turnAt) out.hops.forEach(function (h, j) { if (idx === -1 && h[turnAt]) idx = j; });
+          var turnAt = scenario.turnAt, idx = -1, turnNode = null;
+          var isTurn = function (h) { return turnAt === "stop" ? !!(h.turnFor && h.turnFor.indexOf(scenario.id) !== -1) : !!h[turnAt]; };
+          // "stop": the first hop whose turnFor lists this scenario (Delivery: CI, review, rollback...).
+          // A turn inside a fork cuts that branch at the failing job; the parallel branches still run to the end.
+          if (turnAt) out.hops.forEach(function (h, j) {
+            if (idx !== -1) return;
+            if (h.fork) {
+              var cutFork = null;
+              h.fork.forEach(function (branch, b) {
+                if (cutFork) return;
+                for (var k = 0; k < branch.length; k++) if (isTurn(branch[k])) { cutFork = { b: b, k: k, node: branch[k].node }; break; }
+              });
+              if (cutFork) {
+                idx = j; turnNode = cutFork.node;
+                out.hops[j] = assign({}, h, { fork: h.fork.map(function (branch, b) { return b === cutFork.b ? branch.slice(0, cutFork.k + 1) : branch; }) });
+              }
+            } else if (isTurn(h)) { idx = j; turnNode = h.node; }
+          });
           if (idx >= 0) {
             out.hops = out.hops.slice(0, idx + 1);
-            plan.turnaround = { at: out.hops[idx].node, status: scenario.status, statusKind: scenario.statusKind || "ok", label: scenario.label };
+            plan.turnaround = { at: turnNode, status: scenario.status, statusKind: scenario.statusKind || "ok", label: scenario.label };
           }
-          out.ret = out.hops.slice().reverse();
+          // feedback returns along the main lane only: parallel jobs (a fork) are not revisited
+          out.ret = out.hops.filter(function (h) { return !h.fork; }).reverse();
           var worksHop = out.hops.filter(function (h) { return h.works; })[0];
           plan.works = worksHop ? worksHop.node : null;
-          plan.forward = out.hops; plan.ret = out.ret;
+          plan.forward = flatHops(out.hops); plan.ret = out.ret;
           requestSeg = out;
         }
       } else if (seg.stops === "@request") {
@@ -327,7 +345,10 @@
       trips.items.push(line);
     });
     if (reqSeg) {
-      flatHops(reqSeg.hops).forEach(function (h) { fwd.push(hopText(h)); });
+      reqSeg.hops.forEach(function (h) {
+        if (h.fork) fwd.push("In parallel: " + h.fork.map(function (b) { return b.map(hopText).join(", then "); }).join("; and at the same time, ") + ". Both lanes meet at the next step.");
+        else fwd.push(hopText(h));
+      });
       if (plan.turnaround) fwd.push("Turns around at " + nodeName(C, plan.turnaround.at) + ": " + plan.turnaround.status);
       (reqSeg.ret || []).forEach(function (h) {
         var t = nodeName(C, h.node);

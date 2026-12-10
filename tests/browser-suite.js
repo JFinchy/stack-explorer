@@ -427,7 +427,8 @@
     Object.keys(C.questions).forEach(function (qid) {
       var card = $('#panel-system-design [data-question="' + qid + '"]');
       if (!card) { bad.push(qid + " card missing"); return; }
-      if ($$("[data-qsec]", card).length !== 7) bad.push(qid + " sections");
+      if ($$('[data-qsec]:not([data-qsec="arch"])', card).length !== 7) bad.push(qid + " sections");
+      if (!$('[data-qsec="arch"] .sd-diag', card)) bad.push(qid + " architecture diagram");
       if (!/Illustrative/.test(card.textContent)) bad.push(qid + " not labelled illustrative");
     });
     Object.keys(C.questions).forEach(function (qid) {
@@ -605,6 +606,128 @@
       eq(bad, 0, "no overlapping static labels");
       $("#motion-toggle").click(); fe().pause();
     });
+  });
+
+  // ======================= DELIVERY =======================
+  function dl() { return App.views.delivery; }
+  function dlReset() { reset(); App.switchTab("delivery"); dl().pause(); }
+  function scenario(id) { var sel = $("#scenario-delivery"); sel.value = id; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+
+  T("delivery", "change picker sets the origin; strategy pickers swap the stops", function () {
+    dlReset();
+    eq(dl().plan.flowId, "delivery");
+    eq(dl().plan.origin, "change-feature", "origin");
+    var fwd = names(dl().plan.forward);
+    ["local-checks", "pull-request", "ci-lint", "ci-security", "ci-build", "ver-changesets", "deploy-canary", "env-production", "flag-rollout"].forEach(function (id) { ok(fwd.indexOf(id) !== -1, "forward missing " + id); });
+    App.setPick("change", "change-deps", { silent: true });
+    fwd = names(dl().plan.forward);
+    ok(fwd.indexOf("local-checks") === -1, "bot updates skip pre-commit hooks");
+    ok(fwd.indexOf("flag-rollout") === -1, "dependency updates are not behind a flag");
+    App.setPick("deploy-strategy", "deploy-bluegreen", { silent: true });
+    App.setPick("git-strategy", "git-trunk", { silent: true });
+    fwd = names(dl().plan.forward);
+    ok(fwd.indexOf("deploy-bluegreen") !== -1 && fwd.indexOf("git-trunk") !== -1, "picked strategies on the route");
+    ok($('#panel-delivery [data-rule="bluegreen-db"]'), "blue/green database note shown");
+    ok($("#cloud-toggle").hidden, "cloud toggle hidden on Delivery");
+  });
+
+  T("delivery", "parallel CI jobs pulse together and converge at the build", function () {
+    dlReset();
+    return playRecorded(dl()).then(function (ev) {
+      var hits = ev.filter(function (e) { return e.t === "hop" && e.d.phase === "forward"; }).map(function (e) { return e.d.node; });
+      var lint = hits.indexOf("ci-lint"), sec = hits.indexOf("ci-security"), test = hits.indexOf("ci-test"), build = hits.indexOf("ci-build");
+      ok(lint !== -1 && sec !== -1 && test !== -1 && build !== -1, "all CI jobs lit: " + hits.join(">"));
+      ok(sec < test, "security scan starts before the tests finish (parallel lanes)");
+      ok(build > test && build > hits.indexOf("ci-secrets"), "build waits for both lanes");
+    });
+  });
+
+  [["review-changes", "pull-request", /^✗ .*changes requested/], ["ci-fail", "ci-test", /^✗ .*fail/], ["deploy-rollback", "deploy-canary", /^✗ .*rollback/], ["kill-switch", "flag-rollout", /^✓ kill switch/]].forEach(function (c) {
+    T("delivery", "scenario " + c[0] + " turns back at " + c[1], function () {
+      dlReset(); scenario(c[0]);
+      var ta = dl().plan.turnaround;
+      ok(ta && ta.at === c[1], "turnaround at " + (ta && ta.at));
+      ok(c[2].test(ta.status), "status: " + ta.status);
+      ok(names(dl().plan.forward).indexOf("env-production") === -1 || c[0] === "kill-switch", "a stopped change does not reach production");
+      return wait(120).then(function () { ok(/Scenario:/.test(announced()), "scenario announced: " + announced()); });
+    });
+  });
+
+  T("delivery", "legend has no wall entry and uses check pills", function () {
+    dlReset();
+    var lg = $("#panel-delivery details.legend").textContent;
+    ok(!/wall/i.test(lg), "no wall in the Delivery legend");
+    ok(/Check pills/.test(lg) && /✓ pass/.test(lg), "check pills explained");
+  });
+
+  T("delivery", "delivery widgets react", function () {
+    dlReset();
+    var P = $("#panel-delivery");
+    eq($$("[data-git]", P).length, 3, "three commit graphs");
+    ok($('[data-git="git-github-flow"]', P).classList.contains("current"), "current pick highlighted");
+    App.pendingFocus = null;
+    $('[data-focus-key="git-use:git-trunk"]', P).click();
+    eq(App.state.stack.picks["git-strategy"], "git-trunk", "Use this picks trunk");
+    // changesets: c1 minor + c2 patch selected by default
+    var next = function (pkg) { var tr = $('#panel-delivery tr[data-pkg="' + pkg + '"]'); return tr && tr.getAttribute("data-next"); };
+    eq(next("@acme/checkout"), "2.4.0", "minor bump");
+    $('#panel-delivery [data-cs="c3"]').click();
+    eq(next("@acme/checkout"), "2.4.0", "patch + minor is still one minor");
+    $('#panel-delivery [data-cs="c4"]').click();
+    eq(next("@acme/api-client"), "1.0.0", "major bump from 0.9.4");
+    var annVersions = announced();
+    // rollout
+    var bad = $('#panel-delivery [data-focus-key="rs:bad"]'); bad.focus(); bad.click();
+    ok(/limits the damage/.test($('#panel-delivery [data-rollout="result"]').textContent), "bad version readout");
+    ok(/Canary/.test($('#panel-delivery [data-rollout="result"]').textContent), "canary exposes the fewest");
+    eq(document.activeElement.getAttribute("data-focus-key"), "rs:bad", "focus kept on the toggle");
+    // flags
+    var res = function () { return $('#panel-delivery [data-ft="result"]').textContent; };
+    var before = +res().match(/^(\d+)/)[1];
+    var slider = $("#ft-pct"); slider.value = 50; slider.dispatchEvent(new Event("input", { bubbles: true }));
+    var after = +res().match(/^(\d+)/)[1];
+    ok(after > before, "raising the percentage adds users: " + before + " → " + after);
+    $('#panel-delivery [data-focus-key="ft:kill"]').click();
+    ok(/^0 of/.test(res()), "kill switch: nobody");
+    $('#panel-delivery [data-focus-key="ft:kill"]').click();
+    return wait(120).then(function () { ok(/users see the new checkout/.test(announced()) || /Next versions/.test(annVersions), "widgets announce their changes"); });
+  });
+
+  T("delivery", "motion off: visible step list includes the parallel CI jobs", function () {
+    dlReset();
+    if (App.state.motion) $("#motion-toggle").click();
+    return wait(200).then(function () {
+      var det = $("#panel-delivery details.route-list");
+      ok(det && det.open, "visible route list");
+      ok(/In parallel/.test(det.textContent) && /Secret scanning/.test(det.textContent), "parallel CI jobs listed");
+      $("#motion-toggle").click(); dl().pause();
+    });
+  });
+
+  // ======================= SYSTEM DESIGN DIAGRAMS + AUDIO =======================
+  T("sd-diagram", "every question has a stepped architecture diagram with a text list", function () {
+    reset(); App.switchTab("system-design");
+    $("#q-url-shortener").open = true;
+    eq($$("#panel-system-design .sd-diag").length, Object.keys(C.questions).length, "one diagram per question");
+    var d = $('#panel-system-design [data-diagram="q-url-shortener"]');
+    eq($$(".sd-steps li", d).length, C.diagrams["q-url-shortener"].flows[0].steps.length, "step list length");
+    $('[data-focus-key="diag-next:q-url-shortener"]', d).click();
+    ok(/Step 2 of/.test($(".sd-step-count", d).textContent), "next advances");
+    eq($$(".sd-edge.current", d).length, 1, "one edge lit");
+    eq($$(".sd-node.lit", d).length, 2, "both ends of the step lit");
+    eq(document.activeElement.getAttribute("data-focus-key"), "diag-next:q-url-shortener", "focus stays on Next");
+    $('[data-focus-key="diag-flow:q-url-shortener:follow"]', d).click();
+    ok(/Step 1 of 6/.test($(".sd-step-count", d).textContent), "switching flow resets to step 1");
+    return wait(120).then(function () { ok(/Follow a short link/.test(announced()), "flow announced: " + announced()); $("#q-url-shortener").open = false; });
+  });
+
+  T("sd-diagram", "Listen buttons exist for every tab, band and question", function () {
+    reset();
+    var ids = {};
+    ["infra", "system-design", "frontend", "delivery"].forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
+    eq(Object.keys(ids).length, 44, "44 distinct audio ids");
+    ok(ids["tab-delivery"] && ids["infra-clients"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
+    ok(!ids["infra-realtime"], "real-time shares the Clients audio");
   });
 
   window.__runSuite = function (groups) {

@@ -15,7 +15,8 @@
   C.tabs = C.tabs || [
     { id: "infra", title: "Infrastructure", hash: "" },
     { id: "system-design", title: "System design", hash: "system-design" },
-    { id: "frontend", title: "Frontend", hash: "frontend" }
+    { id: "frontend", title: "Frontend", hash: "frontend" },
+    { id: "delivery", title: "Delivery", hash: "delivery" }
   ];
   C._dupes = C._dupes || [];
 
@@ -33,6 +34,8 @@
   C.addFlows = function (entries) { add(C.flows, entries, "flow"); };
   C.addLayers = function (list) { list.forEach(function (l) { C.layers.push(l); }); };
   C.addRules = function (list) { list.forEach(function (r) { C.rules.push(r); }); };
+  C.diagrams = C.diagrams || {};
+  C.addQuestionDiagrams = function (entries) { add(C.diagrams, entries, "diagram"); };
 
   root.CATALOG = C;
 })(typeof window !== "undefined" ? window : globalThis);

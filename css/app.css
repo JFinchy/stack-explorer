@@ -404,3 +404,84 @@ html { scroll-padding-top: calc(var(--sticky-h, 170px) + 12px); }
 .storage-matrix td.warn { color: var(--warn); }
 [hidden] { display: none !important; }
 .storage-matrix .ht-badge { display: inline-block; margin: 4px 0 0; }
+
+/* ---------- Listen buttons (NotebookLM audio) ---------- */
+.intro-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.intro-head h1, .intro-head h2 { margin-right: 4px; }
+.listen-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; vertical-align: middle; }
+.listen-wrap audio { display: none; }
+.btn.listen { font-weight: 600; }
+.btn.listen[data-state=playing] { border-color: var(--accent); color: var(--accent); }
+.btn.listen[data-state=missing] { opacity: .75; }
+.listen-note { font-size: 12px; color: var(--muted); }
+.listen-note:empty { display: none; }
+.band-head .listen-wrap { margin: 2px 0 6px; }
+.rail .listen-wrap { margin: 2px 0 6px; }
+.q-listen { margin-bottom: 8px; }
+
+/* ---------- Delivery widgets ---------- */
+.git-fig { margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
+.git-fig.current { border-color: var(--accent); }
+.git-fig figcaption { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.git-scroll { overflow-x: auto; }
+.git-svg { width: 100%; min-width: 460px; height: auto; display: block; }
+.git-lane-name { fill: var(--muted); font-size: 12px; font-family: var(--font); }
+.git-commit-label { fill: var(--text); font-size: 11px; font-family: var(--font); }
+.git-note { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+
+.cs-list { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 0 0 10px; }
+.cs-item { display: block; padding: 3px 0; font-size: 13.5px; }
+.cs-bump { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; border: 1px solid currentColor; }
+.cs-bump.b-patch { color: var(--ok); } .cs-bump.b-minor { color: var(--info); } .cs-bump.b-major { color: var(--err); }
+.cs-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-bottom: 10px; }
+.cs-table th, .cs-table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.cs-md { white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; margin: 6px 0 0; }
+.readout[data-cs], .readout[data-rollout], .readout[data-ft] { font-family: var(--font); }
+
+.rs-controls { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.rs-fig { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
+.rs-fig.current { border-color: var(--accent); }
+.rs-fig figcaption { font-size: 13.5px; margin-bottom: 4px; }
+.rs-peak { color: var(--err); font-weight: 600; }
+.rs-svg { width: 100%; max-width: 340px; height: auto; display: block; }
+.rs-svg .rs-old, .rs-key i.rs-old { fill: var(--panel2); background: var(--panel2); }
+.rs-svg .rs-new, .rs-key i.rs-new { fill: var(--ok); background: var(--ok); }
+.rs-svg .rs-bad, .rs-key i.rs-bad { fill: var(--err); background: var(--err); }
+.rs-pct, .rs-t { fill: var(--muted); font-size: 9px; font-family: var(--font); }
+.rs-flag { fill: #0b1020; font-size: 16px; }
+.rs-key { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; }
+.rs-key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -2px; }
+
+.ft-controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.ft-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.ft-row input[type=range] { width: min(260px, 60vw); }
+.ft-countries { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13.5px; }
+.ft-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 520px; }
+.ft-table th, .ft-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.ft-table tr.on td:nth-child(5) { color: var(--ok); font-weight: 700; }
+.btn.danger, .btn.small.danger { background: var(--err-bg); border-color: var(--err); color: var(--err); }
+
+/* ---------- System design architecture diagrams ---------- */
+.sd-diag-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 6px; }
+.sd-step-ctl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sd-step-count { font-size: 13px; color: var(--muted); min-width: 86px; text-align: center; }
+.sd-svg-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
+.sd-svg { width: 100%; min-width: 600px; max-width: 860px; margin: 0 auto; height: auto; display: block; color: var(--muted); }
+.sd-node rect { fill: var(--panel); stroke: var(--line2); stroke-width: 1.5; }
+.sd-node text { fill: var(--text); font-size: 12px; font-weight: 600; font-family: var(--font); }
+.sd-node .sd-icon { font-size: 15px; }
+.sd-node.lit rect { stroke: var(--accent); stroke-width: 2.5; fill: var(--panel2); }
+.sd-edge line { stroke: var(--line2); stroke-width: 1.5; opacity: .55; }
+.sd-edge circle { fill: var(--panel2); stroke: var(--line2); }
+.sd-edge text { fill: var(--muted); font-size: 11px; font-weight: 700; font-family: var(--font); }
+.sd-edge.done line { opacity: .9; stroke: var(--k-response); }
+.sd-edge.done circle { stroke: var(--k-response); }
+.sd-edge.current line { stroke: var(--accent); stroke-width: 3; opacity: 1; }
+.sd-edge.current circle { fill: var(--accent); stroke: var(--accent); }
+.sd-edge.current text { fill: #0b1020; }
+.sd-steps { margin: 8px 0 4px; padding-left: 22px; font-size: 13.5px; }
+.sd-steps li { margin: 3px 0; }
+.sd-steps li.current { background: var(--panel2); border-radius: 6px; outline: 1px solid var(--accent); }
+.sd-steps .linkish { text-align: left; color: var(--text); text-decoration: none; }
+.sd-steps li.current .linkish strong { color: var(--accent); }
+.sd-node-links { font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

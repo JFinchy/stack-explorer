@@ -12,9 +12,12 @@
 - [ ] GCP toggle, Motion off, Concept index, Export spec - see `cloud-motion-index-spec.md`
 - [ ] Frontend tab: visitor personas and the rendering pipeline - see `frontend-personas.md`
 - [ ] Frontend tab widgets - see `frontend-widgets.md`
+- [ ] Delivery tab: change flow, scenarios and widgets - see `delivery-tab.md`
+- [ ] System design architecture diagrams - see `sd-architecture-diagrams.md`
 
 ## Minor
 
 - [ ] Responsive layout at phone and tablet widths - see `responsive-layout.md`
+- [ ] Listen buttons with real NotebookLM audio - see `audio-listen.md`
 
 ## Backlog (passed)
