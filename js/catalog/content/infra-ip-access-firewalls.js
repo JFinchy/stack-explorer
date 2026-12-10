@@ -297,7 +297,7 @@
       review: ["DNS Firewall's advanced protections (for example DNS tunnelling detection) and Google Cloud's DNS threat detection product names change; check current documentation."]
     },
     "k8s-network-policy": {
-      id: "k8s-network-policy", tab: "infra", layer: "private-access", kind: "pattern", inPath: false, pathNote: "pod-to-pod allow lists",
+      id: "k8s-network-policy", tab: "infra", layer: "kubernetes", kind: "pattern", inPath: false, pathNote: "pod-to-pod allow lists",
       appliesWhen: { compute: ["eks"] },
       name: "Kubernetes NetworkPolicy", short: "NetworkPolicy", icon: "🕸️",
       plainEnglish: "Firewall rules between pods inside a Kubernetes cluster: which pods may talk to which, on which ports, chosen by labels rather than IP addresses.",

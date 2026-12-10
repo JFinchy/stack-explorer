@@ -17,7 +17,9 @@
 - **Async messaging:** Work that does not need to finish before the user gets an answer goes onto a queue or event bus.
 - **Caching:** A fast in-memory copy of hot data, checked before the database.
 - **Data:** Where data lives for good: a database for records, object storage for files.
+- **Inside the Kubernetes cluster (EKS):** Your Compute pick is EKS, so this is what runs inside it: the control plane, nodes, pods and the Services between them, how they scale, get permissions and secrets, and whether a service mesh carries the traffic.
 - **Private access and firewalls:** Off the request path: other ways into the private network (offices, engineers, other VPCs) and the firewalls that inspect traffic beyond what security groups can see.
+- **Production foundations:** Off the request path but needed before real customers: separate accounts, an audit trail, threat detection, backups you have restored, cost alerts and tracing. The checklist scores your current stack for each stage of company.
 - **Cross-cutting:** Services every layer uses: permissions, secrets, encryption, logs and AI.
 - Scenario "Normal request (cache miss)"
 - Scenario "CloudFront cache hit": ends with 200 OK (X-Cache: Hit from cloudfront)

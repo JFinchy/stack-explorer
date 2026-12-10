@@ -325,3 +325,19 @@ Storage for files of any size, such as images, uploads, exports and backups, kep
 - Reads see the latest write immediately (strong read-after-write consistency), but S3 has no rename and no partial update: changing an object means writing a whole new one.
 
 **On Google Cloud:** Cloud Storage. Same model of buckets and objects; GCP calls the temporary URLs signed URLs, and storage classes are similar.
+
+### Search (Amazon OpenSearch Service) (Search)
+
+A search engine for full-text search, filters and facets, autocomplete and log analytics. Your main database stays the source of truth, and changes are copied into the search index.
+
+**Why it exists:** SQL LIKE queries cannot rank results, handle typos or filter millions of products quickly. A search index built for relevance does, and the same engine powers log and security analytics. Vector search adds semantic and AI-powered retrieval.
+
+**Analogy:** The index at the back of a book: built from the pages, much faster for finding things, and rebuilt when the book changes.
+
+**Gotchas:**
+- The index is eventually consistent with the database: a product saved a second ago may not be searchable yet. Do not read back from search right after a write.
+- Clusters under memory pressure reject writes (HTTP 429 es_rejected_execution_exception) and can go red; size shards and nodes from real data, and watch JVM pressure.
+- Changing a field's mapping means reindexing everything; plan index aliases so you can rebuild in the background and switch.
+- Do not expose the cluster endpoint publicly; put it in the VPC and query it through your API.
+
+**On Google Cloud:** Vertex AI Search, or Elastic Cloud on Google Cloud. Google Cloud has no managed OpenSearch; teams use Vertex AI Search, Elastic from Marketplace, or self-managed OpenSearch on GKE.

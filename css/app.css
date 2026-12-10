@@ -576,3 +576,32 @@ html { scroll-padding-top: calc(var(--sticky-h, 170px) + 12px); }
 #tls-break { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line2); background: var(--bg2); color: var(--text); max-width: 100%; }
 @media (max-width: 520px) { .tls-step { max-width: 100%; } }
 .btn:disabled, .btn[aria-disabled="true"]:not([aria-pressed]) { opacity: .45; cursor: not-allowed; }
+/* Kubernetes and production readiness widgets */
+.cp-path { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 0; }
+.cp-hop { display: grid; gap: 2px; padding: 7px 10px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; position: relative; margin-bottom: 18px; }
+.cp-hop:not(:last-child)::after { content: "↓"; position: absolute; left: 50%; bottom: -19px; transform: translateX(-50%); color: var(--muted); font-size: 14px; line-height: 18px; }
+.cp-hop.cp-lb { border-left-color: var(--k-request); } .cp-hop.cp-proxy { border-left-color: var(--k-connection); background: rgba(244, 114, 182, .07); }
+.cp-hop.cp-app { border-left-color: var(--ok); } .cp-hop.cp-svc { border-left-color: var(--k-event); }
+.cp-kind { font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cp-does { font-size: 13px; color: var(--muted); }
+.ks-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.ks-node { border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; display: grid; gap: 4px; min-width: 0; }
+.ks-node.ks-newnode { border-style: dashed; border-color: var(--warn); }
+.ks-label { font: 600 11px var(--mono); color: var(--muted); }
+.ks-pods { display: grid; grid-template-columns: repeat(7, 14px); gap: 3px; min-height: 14px; }
+.ks-pod, .ks-k { display: inline-block; width: 14px; height: 14px; border-radius: 3px; }
+.ks-run { background: var(--ok); } .ks-new { background: var(--info); } .ks-pend { background: transparent; box-shadow: inset 0 0 0 2px var(--warn); }
+.ks-k { margin-right: 5px; vertical-align: -2px; }
+.ks-vm { border: 1px dashed var(--line2); border-radius: 6px; padding: 3px; line-height: 0; }
+.rd-area { margin: 14px 0 4px; font-size: 14px; }
+.rd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rd-item { display: grid; grid-template-columns: 22px 1fr; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.rd-item > div { display: grid; gap: 2px; min-width: 0; }
+.rd-mark { font-weight: 700; text-align: center; }
+.rd-pass .rd-mark, span.rd-pass { color: var(--ok); } .rd-fail .rd-mark, span.rd-fail { color: var(--err); } .rd-manual .rd-mark, span.rd-manual { color: var(--muted); }
+.rd-item.rd-fail { border-color: var(--err); background: var(--err-bg); }
+.rd-why { color: var(--muted); font-size: 13px; }
+.rd-stage { justify-self: start; font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); }
+.rd-links { font-size: 13px; }
+/* phones: rows of loose nodes (personas, private access, Kubernetes, foundations) go two per row so labels never break mid-word */
+@media (max-width: 560px) { .nodes-row .chip { width: calc(50% - 4px); max-width: 170px; } }

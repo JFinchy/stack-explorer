@@ -6,6 +6,7 @@
 
 ## Important
 
+- [ ] Kubernetes band, service mesh, production foundations and readiness checklist - see `kubernetes-production-readiness.md`
 - [ ] Connection and protocols (HTTP versions, TLS, where TLS ends) - see `protocols-tls.md`
 - [ ] Infrastructure pickers, switches and rules - see `infra-pickers-toggles.md`
 - [ ] Seven-section explainer modal - see `modal-explainer.md`

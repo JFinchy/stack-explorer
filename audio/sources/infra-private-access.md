@@ -12,9 +12,6 @@ Off the request path: other ways into the private network (offices, engineers, o
 
 **Interactive widget: How does an engineer reach the production database?.** Four common ways in, compared on what they expose and what they record.
 
-**Warnings the page shows for some combinations:**
-- Kubernetes lets every pod reach every other pod by default. Enable network policy enforcement in the VPC CNI (or Calico/Cilium) and start with a default-deny policy per namespace.
-
 ### Site-to-Site VPN (S2S VPN)
 
 An encrypted tunnel over the public internet between your office or data center and your VPC, so both networks can reach each other's private addresses as if they were one.
@@ -165,18 +162,3 @@ Filters the DNS lookups your servers make. If code tries to resolve a known malw
 - It does not stop connections to raw IP addresses; combine it with Network Firewall or egress rules.
 
 **On Google Cloud:** Cloud DNS response policies. Response policies block or rewrite names per network; Google also offers managed DNS threat detection.
-
-### Kubernetes NetworkPolicy (NetworkPolicy)
-
-Firewall rules between pods inside a Kubernetes cluster: which pods may talk to which, on which ports, chosen by labels rather than IP addresses.
-
-**Why it exists:** By default every pod can reach every other pod. If one is compromised, it can probe the whole cluster. NetworkPolicies turn that into allow lists, so the payments pods accept connections only from the checkout pods.
-
-**Analogy:** Interior doors with badge readers, so getting into the building does not open every office.
-
-**Gotchas:**
-- Policies only work if the network plugin enforces them (the Amazon VPC CNI with network policy enabled, Calico or Cilium). Otherwise they are accepted and silently ignored.
-- Once any policy selects a pod, everything not allowed is denied, including DNS. Forget to allow port 53 to CoreDNS and every lookup fails with timeouts.
-- Rules match labels, so a pod that can set its own labels can sometimes grant itself access; control who can label pods.
-
-**On Google Cloud:** GKE network policy (Dataplane V2). GKE Dataplane V2 is built on Cilium and enforces NetworkPolicy natively.

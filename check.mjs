@@ -269,6 +269,34 @@ if (has("tls-handshake")) {
     ok(hs.failures.every((f) => /ERR_|unable|expired/i.test(f.error)), "tls-steps: every failure names the error the client shows");
   }
 }
+for (const id of C.pickers.mesh?.options || []) if (has(id)) {
+  const m = ex(id).mesh;
+  ok(m && arr(m.path) && m.path.length >= 3 && m.path.every((p) => str(p.at) && str(p.does) && ["lb", "proxy", "app", "svc"].includes(p.kind)), `node ${id}: extras.mesh.path [{at, does, kind}] (3+) missing`);
+  ok(m && m.features && ["mtls", "l7", "cost", "ops"].every((k) => str(m.features[k])), `node ${id}: extras.mesh.features {mtls, l7, cost, ops} missing`);
+}
+for (const id of C.pickers["k8s-nodes"]?.options || []) if (has(id)) {
+  const p = ex(id).provision;
+  ok(p && typeof p.nodeReadyS === "number" && typeof p.podStartS === "number" && typeof p.perPod === "boolean" && str(p.how), `node ${id}: extras.provision {nodeReadyS, podStartS, perPod, how} missing`);
+}
+// ---------- production readiness checklist ----------
+if (ok(arr(C.readiness) && C.readiness.length >= 20 && arr(C.readinessStages) && C.readinessStages.length === 3, "readiness: C.readiness (20+) and 3 C.readinessStages needed")) {
+  const stageIds = C.readinessStages.map((s) => s.id), seenR = new Set();
+  for (const r of C.readiness) {
+    const w = `readiness ${r.id}`;
+    ok(str(r.id) && !seenR.has(r.id), `${w}: missing or duplicate id`); seenR.add(r.id);
+    ok(str(r.area) && str(r.label) && str(r.why) && stageIds.includes(r.stage), `${w}: needs area, label, why and a known stage`);
+    ok(arr(r.nodes) && r.nodes.length >= 1, `${w}: needs nodes[]`);
+    for (const n of r.nodes || []) nodeExists(n, w);
+    for (const k of ["pass", "fail"]) if (r[k] !== undefined) [].concat(r[k]).forEach((c) => checkCond(c, `${w} ${k}`));
+    if (r.when !== undefined) checkCond(r.when, `${w} when`);
+  }
+  const areas = new Set(C.readiness.map((r) => r.area));
+  ok(["Network and edge", "Identity and security", "Reliability", "Kubernetes", "Observability and operations", "Delivery", "Cost"].every((a) => areas.has(a)), "readiness: every core area covered");
+  // a sensible default stack passes every checkable startup item
+  const st = SE.defaultStack(C);
+  const bad = C.readiness.filter((r) => r.stage === "startup" && SE.matches(C, r.when, st) && r.fail && [].concat(r.fail).some((c) => SE.matches(C, c, st))).map((r) => r.id);
+  ok(bad.length === 0, `readiness: the default stack fails startup items ${bad.join(", ")}`);
+}
 if (has("msk")) {
   const k = ex("msk").kafka;
   ok(k && Number.isInteger(k.partitions) && k.partitions >= 2 && arr(k.keys) && k.keys.length >= k.partitions, "node msk: extras.kafka {partitions, keys[] ≥ partitions} missing");

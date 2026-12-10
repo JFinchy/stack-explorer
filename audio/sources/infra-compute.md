@@ -26,6 +26,7 @@ Where your code runs. The choice decides how you scale, pay and deploy.
 - Clients calling many microservices directly means more round trips, and every service must handle auth, CORS and versioning on its own.
 - To reach a database in private subnets, the Lambda function must be attached to the VPC. Requests still reach it through the Lambda service, not through your subnets' NACLs.
 - Every task now serves TLS with its own certificate. Rotate them automatically (a service mesh, or AWS Private CA with cert-manager): an expired internal certificate fails health checks and turns into 502 or 503 errors.
+- A service mesh pays off with many services calling each other. A monolith has few internal calls, so the mesh adds moving parts for little gain beyond mTLS.
 
 ### Circuit breaker (Breaker)
 

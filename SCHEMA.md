@@ -238,6 +238,8 @@ The layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.j
 | `bastion-ssm` | `access: { criteria: [[key, label]], options: [{ id, label, path, verdict: "bad"\|"ok"\|"good", [key]: text }] }` – drives the production-access widget |
 | `msk` | `kafka: { partitions, keys: [..] }` – keys hashed onto partitions in the Kafka widget (at least as many keys as partitions) |
 | `tls-handshake` | `handshake: { steps: [{ from: "client"\|"server", local?, msg, detail }], failures: [{ id, label, failAt, error, detail, fix }] }` – `failAt` is the index of the step that fails (≥ 1); `error` is what the browser or client shows. Drives the TLS step-through widget |
+| mesh options (`mesh-*`) | `mesh: { path: [{ at, does, kind: "lb"\|"proxy"\|"app"\|"svc" }], features: { mtls, l7, cost, ops } }` – drives the cluster path widget |
+| node provisioning options (`k8s-nodes` picker) | `provision: { nodeReadyS, podStartS, perPod: bool, how }` – illustrative seconds for the autoscaling widget; `perPod` means one micro-VM per pod (Fargate) |
 | `core-web-vitals` | `crp: { baseline: { lcp, inp, cls }, thresholds: { lcp: [good, poor], inp: [good, poor], cls: [good, poor] }, factors: [{ id, label, stage, delta: { lcp, inp, cls }, explain }] }` – factor ids `render-blocking-js`, `unoptimized-images`, `heavy-hydration`; `stage` is the engine node id where the pipeline stalls |
 
 ---
@@ -246,3 +248,9 @@ The layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.j
 
 See `js/catalog/examples.js`: `alb` (component + picker option), `nacl-private` (wall),
 `circuit-breaker` (pattern), `hydration` (frontend component with `standard`) and the question `q-url-shortener`. Copy their level of detail.
+
+## 9. Production readiness checklist
+
+`CATALOG.readinessStages` lists three stages (`startup`, `growth`, `enterprise`, each `{ id, label, blurb }`). `CATALOG.readiness` lists items:
+`{ id, area, stage, label, why, nodes: [node ids on any tab], pass?, fail?, when? }`. `pass` and `fail` are a condition or an array of conditions (any match), in the same shape as rule `when`; `when` hides the item unless it matches (for example `{ compute: ["eks"] }`). An item with `fail` matching is missing; with `pass` it is present only when `pass` matches; with only `fail` it is present when `fail` does not match; with neither it is "set up alongside". `App.readinessStatus(item, stack)` returns `pass`, `fail`, `manual` or `n/a`.
+

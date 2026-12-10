@@ -29,7 +29,8 @@ An animated request flow through a modern AWS architecture, laid out top to bott
 - **See the status codes.** Each hop shows the HTTP codes it produces: 403/429 at WAF, 304 at CloudFront, 502/504 at the load balancer, and so on.
 - **Run scenarios.** Normal request, CloudFront cache hit, app cache hit, blocked by WAF, or an async failure that lands in the dead-letter queue.
 - **Switch pieces off.** Turn WAF or CloudFront off to see the flow reroute, and read rule notes that explain the consequence.
-- **Use the widgets.** Real-time patterns (polling, SSE, WebSocket), a decoded JWT, a VPC address plan, the DataLoader N+1 problem, a throughput slider, DLQ retries, cache-aside, HA failover, IPv4 vs IPv6 addresses, which firewall stops which attack, and how engineers reach production (bastion, VPN, Session Manager, zero trust such as Zscaler).
+- **Use the widgets.** Real-time patterns (polling, SSE, WebSocket), a decoded JWT, a VPC address plan, the DataLoader N+1 problem, a throughput slider, DLQ retries, cache-aside, HA failover, IPv4 vs IPv6 addresses, which firewall stops which attack, how engineers reach production (bastion, VPN, Session Manager, zero trust such as Zscaler), one request's path inside a Kubernetes cluster with and without a service mesh, pod and node autoscaling, and a production readiness checklist for startup, growth and enterprise.
+- **Go inside Kubernetes.** Pick EKS and a "Inside the Kubernetes cluster" band appears: pods, Deployments, Services, autoscaling, pod networking and IAM, secrets, RBAC, policy and storage, with node provisioning (Karpenter, node groups, Auto Mode, Fargate) and a service mesh (Istio sidecar, Istio ambient, Linkerd) to choose.
 
 ![Every node opens a seven-section explainer: plain English, why it exists, analogy, connections, config example, gotchas and the GCP equivalent](docs/screenshots/node-modal.png)
 
@@ -93,7 +94,7 @@ The layout reflows down to 390 px with no horizontal scrolling.
 
 ## Highlights
 
-- **Data-driven catalog.** 232 nodes, 12 questions with architecture diagrams, 26 pickers, 56 cross-layer rules and 6 flows across four tabs, all in `window.CATALOG`. The UI holds no content of its own.
+- **Data-driven catalog.** 261 nodes, 12 questions with architecture diagrams, 28 pickers, 62 cross-layer rules and 6 flows across four tabs, all in `window.CATALOG`. The UI holds no content of its own.
 - **Route planner.** One function turns the current picks and toggles into an ordered route. It skips nodes that are off, not on the path, or excluded by a condition (for example, Lambda bypasses the private-subnet NACL).
 - **Personas.** The same engine routes four very different visitors through the Frontend tab, each with its own turnaround behavior.
 - **Parallel lanes.** The flow animator handles forks and convergence as well as linear request/response lanes.

@@ -182,3 +182,35 @@ Cons:
 - Consumer lag is the metric to watch: a growing lag means consumers are falling behind and will lose events when retention expires.
 
 **On Google Cloud:** Google Cloud Managed Service for Apache Kafka. A managed Kafka service; Pub/Sub is the serverless alternative without partitions to manage.
+
+### Workflows and scheduled jobs (Step Functions, EventBridge Scheduler) (Workflows)
+
+Step Functions runs multi-step processes as a state machine with retries, waits and branches, and keeps each run's history. EventBridge Scheduler starts jobs on a schedule or at a set time, like a managed cron.
+
+**Why it exists:** Real processes span minutes to months: an order that waits for payment, then ships, then emails; a nightly report; a trial ending in 14 days. Coding that with queues and timers by hand is fragile; a workflow engine makes each step visible and retryable.
+
+**Analogy:** A checklist on a clipboard that moves from desk to desk, recording who did what and resuming where it stopped after a fire drill.
+
+**Gotchas:**
+- Standard workflows are billed per state transition and keep history for up to a year; Express workflows are cheaper for high-volume, short runs but keep less history.
+- A Task with no timeout waits forever when a worker crashes; always set TimeoutSeconds or a heartbeat.
+- Schedules fire at least once: make the job idempotent, or a retried trigger charges or emails twice.
+- Throttling on downstream APIs surfaces as Lambda.TooManyRequestsException or HTTP 429 inside a step; add Retry with backoff.
+
+**On Google Cloud:** Workflows and Cloud Scheduler. Google Cloud Workflows orchestrates steps in YAML; Cloud Scheduler is managed cron.
+
+### Transactional email (Amazon SES) (Email (SES))
+
+Sends the emails your product depends on (sign-up confirmations, password resets, receipts) from your own domain, and reports bounces and complaints so you can stop mailing bad addresses.
+
+**Why it exists:** Mail from a random server lands in spam. A sending service with your domain authenticated (SPF, DKIM, DMARC), managed IP reputation and bounce handling is how password-reset emails actually arrive.
+
+**Analogy:** A franked envelope from a recognised courier instead of a handwritten note pushed through the door.
+
+**Gotchas:**
+- New accounts are in the sandbox: sends to unverified addresses fail with MessageRejected until production access is approved. Request it before launch day.
+- Keep bounce and complaint rates low (SES reviews accounts above roughly 5% bounces or 0.1% complaints); process bounce notifications and suppress those addresses.
+- Large mailbox providers require SPF, DKIM, DMARC and one-click unsubscribe for bulk senders; without them mail goes to spam or is rejected.
+- Send marketing and transactional mail from separate subdomains or configuration sets, so a campaign's complaints do not block password resets.
+
+**On Google Cloud:** No first-party transactional email. Google Cloud customers usually use a partner such as SendGrid, Mailgun or Postmark from Cloud Marketplace.

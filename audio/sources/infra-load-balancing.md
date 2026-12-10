@@ -25,6 +25,7 @@ The front door to your services: it spreads traffic across healthy copies of you
 - Encrypted across the internet; inside the VPC the load balancer forwards plain HTTP to your tasks. Usually accepted, but PCI DSS, HIPAA or zero-trust rules may require re-encrypting to the app.
 - With an NLB TCP listener, TLS passes straight through and your app terminates it: truly end to end, but nothing in front can read HTTP to route or filter it. A TLS listener on the NLB terminates there instead.
 - Every task now serves TLS with its own certificate. Rotate them automatically (a service mesh, or AWS Private CA with cert-manager): an expired internal certificate fails health checks and turns into 502 or 503 errors.
+- The mesh encrypts pod-to-pod traffic with mutual TLS and gives each service an identity, which covers "TLS all the way to the app" inside the cluster without certificates in your code.
 
 ### Application Load Balancer (ALB)
 

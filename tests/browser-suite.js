@@ -256,7 +256,7 @@
     Object.keys(C.pickers).forEach(function (pid) {
       var p = C.pickers[pid];
       if (p.tab !== "infra" || p.display !== "cards") return;
-      if (!SE.pickerVisible(C, pid, App.state.stack)) App.setPick("db", "aurora-postgres", { silent: true });
+      if (!SE.pickerVisible(C, pid, App.state.stack)) Object.keys(p.showWhen || {}).forEach(function (k) { if (C.pickers[k]) App.setPick(k, p.showWhen[k][0], { silent: true }); });
       var before = App.state.stack.picks[pid];
       var next = $('#panel-infra [data-focus-key="arrow:' + pid + ':next"]');
       if (!next) { bad.push(pid + ": no next arrow"); return; }
@@ -764,7 +764,7 @@
     reset();
     var ids = {};
     ["infra", "system-design", "frontend", "delivery"].forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
-    eq(Object.keys(ids).length, 46, "46 distinct audio ids");
+    eq(Object.keys(ids).length, 47, "47 distinct audio ids (the Kubernetes band, the 48th, shows only with EKS)");
     ok(ids["tab-delivery"] && ids["infra-clients"] && ids["infra-private-access"] && ids["fe-connection"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
     ok(!ids["infra-realtime"], "real-time shares the Clients audio");
   });
@@ -974,6 +974,69 @@
     ok(/origin protocol policy to HTTPS only/.test($("#panel-infra").textContent), "edge-only warning shown");
     App.setPick("tls-mode", "tls-end-to-end"); App.setPick("lb", "nlb");
     ok(/passes straight through/.test($("#panel-infra").textContent), "NLB passthrough note");
+  });
+
+  // ======================= KUBERNETES AND PRODUCTION READINESS =======================
+  function ip(sel) { return $("#panel-infra " + sel); }
+  function ipPress(key) { var b = ip('[data-focus-key="' + key + '"]'); ok(b, "control " + key); b.focus(); b.click(); return b; }
+
+  T("k8s", "Kubernetes band appears only with EKS; mesh and node pickers, rules and the compute label follow", function () {
+    reset();
+    ok(!$("#band-kubernetes"), "no Kubernetes band with ECS");
+    App.setPick("compute", "eks");
+    ok($("#band-kubernetes"), "Kubernetes band with EKS");
+    ["k8s-control-plane", "k8s-pod", "k8s-service", "k8s-autoscaling", "pod-identity", "vpc-cni", "k8s-network-policy", "karpenter", "mesh-none"].forEach(function (id) { ok(chip(id) && chip(id).offsetParent, id + " visible"); });
+    var hop = function () { return SE.flatHops(infra().plan.forward).filter(function (x) { return x.node === "eks"; })[0]; };
+    ok(/pod IP/.test(hop().label), "EKS compute label mentions the pod IP: " + hop().label);
+    App.setPick("mesh", "mesh-istio-sidecar");
+    ok(/sidecar/.test(hop().label) && /Envoy sidecar/.test($("#panel-infra").textContent), "sidecar label and rule");
+    App.setPick("mesh", "mesh-istio-ambient"); App.setPick("k8s-nodes", "eks-fargate-pods");
+    ok(/ztunnel/.test(hop().label) && /cannot run DaemonSets/.test($("#panel-infra").textContent), "ambient + Fargate warns");
+  });
+
+  T("k8s", "cluster path widget: sidecar adds proxies and mTLS; scaling model waits for nodes", function () {
+    reset(); App.setPick("compute", "eks");
+    ipPress("cp:mesh-none");
+    ok(/0 of them proxies/.test(ip('[data-cp="result"]').textContent), "no mesh: no proxies");
+    ipPress("cp:mesh-istio-sidecar");
+    ok(/3 of them proxies/.test(ip('[data-cp="result"]').textContent) && /automatic/.test(ip('[data-cp="features"]').textContent), "sidecar: 3 proxies, automatic mTLS");
+    eq(document.activeElement.getAttribute("data-focus-key"), "cp:mesh-istio-sidecar", "focus kept");
+    var k = App.k8sScale({ rps: 1500, mode: "karpenter", hpa: true }), g = App.k8sScale({ rps: 1500, mode: "managed-node-groups", hpa: true }), f = App.k8sScale({ rps: 1500, mode: "eks-fargate-pods", hpa: true });
+    eq(k.desired, 22, "1500 rps → 22 pods");
+    ok(k.pending === 8 && k.newNodes === 2, "14 fit on 2 nodes, 8 pending, 2 new nodes");
+    ok(k.readyS < g.readyS, "Karpenter faster than node groups: " + k.readyS + " vs " + g.readyS);
+    ok(f.perPod && f.newNodes === 0, "Fargate: no nodes");
+    ok(App.k8sScale({ rps: 1500, mode: "karpenter", hpa: false }).overloaded, "no HPA: overloaded");
+    ipPress("ks:managed-node-groups");
+    ok(/8 stay Pending/.test(ip('[data-ks="result"]').textContent), "readout explains pending pods");
+    eq(ip('[data-ks="grid"]').querySelectorAll(".ks-pend").length, 8, "8 pending pods drawn");
+  });
+
+  T("k8s", "production readiness: default stack passes startup checks; bad picks show as missing; stages add items", function () {
+    reset();
+    var startup = $$("#panel-infra .rd-item").length;
+    ok(startup >= 15, "startup items listed: " + startup);
+    eq($$("#panel-infra .rd-item.rd-fail").length, 0, "default stack has nothing missing at startup");
+    App.setPick("ha", "ha-single-az");
+    ok(ip('[data-rd="multi-az"]').getAttribute("data-status") === "fail", "single-AZ flagged");
+    App.setPick("idp", "roll-your-own-auth");
+    eq(ip('[data-rd="idp"]').getAttribute("data-status"), "fail", "own auth flagged");
+    ipPress("rd:enterprise");
+    ok($$("#panel-infra .rd-item").length > startup, "enterprise adds items");
+    eq(ip('[data-rd="dr"]').getAttribute("data-status"), "fail", "no multi-Region → DR missing");
+    App.setPick("ha", "ha-multi-region");
+    eq(ip('[data-rd="dr"]').getAttribute("data-status"), "pass", "multi-Region → DR in stack");
+    ok(!ip('[data-rd="k8s-probes"]'), "Kubernetes items hidden without EKS");
+    App.setPick("compute", "eks"); App.setPick("arch", "microservices");
+    ok(ip('[data-rd="k8s-mesh"]') && ip('[data-rd="k8s-mesh"]').getAttribute("data-status") === "fail", "microservices on EKS without a mesh: flagged at enterprise");
+    App.setPick("mesh", "mesh-istio-ambient");
+    eq(ip('[data-rd="e2e-encryption"]').getAttribute("data-status"), "pass", "mesh counts as encryption in transit");
+  });
+
+  T("k8s", "foundations band, search, email and workflows are on the page", function () {
+    reset();
+    ["landing-zone", "cloudtrail", "guardduty-securityhub", "aws-backup", "cost-management", "tracing-otel", "opensearch", "ses-email", "workflows"].forEach(function (id) { ok(chip(id) && chip(id).offsetParent, id + " visible"); });
+    ok(/Zscaler/.test(chip("sse-ztna").textContent), "private access band untouched");
   });
 
   window.__runSuite = function (groups) {
