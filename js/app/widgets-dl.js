@@ -16,30 +16,111 @@
     if (key) { var el = box.querySelector('[data-focus-key="' + key + '"]'); if (el) el.focus(); }
   }
 
-  // 1. Branching strategies --------------------------------------------------------
-  var LANE_COLORS = ["#60a5fa", "#f472b6", "#fbbf24", "#34d399", "#a78bfa"];
+  // 1. Branching strategies (type-git-graph.md editorial grammar) -------------------
   function graphSvg(g, title) {
-    var LX = 92, DX = 78, DY = 30, top = 22;
+    var LX = 88, DX = 84, DY = 46, top = 36;
     var maxX = Math.max.apply(null, g.commits.map(function (c) { return c.x; }).concat([6]));
-    var w = LX + (maxX + 0.6) * DX, hgt = top + g.lanes.length * DY + 6;
-    var svg = S.el("svg", { viewBox: "0 0 " + Math.round(w) + " " + hgt, "class": "git-svg", role: "img", "aria-label": title + ": " + g.note });
-    function px(x) { return LX + x * DX; }
-    function py(l) { return top + l * DY + DY / 2; }
+    var Wd = Math.ceil((LX + (maxX + 0.5) * DX) / 4) * 4;
+    var legendY = top + g.lanes.length * DY + 12;
+    var H = legendY + 40;
+    var slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    var tid = "git-" + slug + "-title", did = "git-" + slug + "-desc";
+    var svg = S.el("svg", {
+      viewBox: "0 0 " + Wd + " " + H, "class": "dd-svg", role: "img",
+      "aria-labelledby": tid + " " + did,
+      style: "min-width:" + Wd + "px"
+    });
+    S.el("title", { id: tid }, svg).textContent = title;
+    S.el("desc", { id: did }, svg).textContent = g.note;
+    S.el("rect", { width: "100%", height: "100%", "class": "dd-paper" }, svg);
+
+    function px(x) { return Math.round((LX + x * DX) * 10) / 10; }
+    function py(l) { return top + l * DY + 24; }
+
+    // Time cue top-right
+    S.el("text", { x: Wd - 16, y: 20, "text-anchor": "end", "class": "dd-zone-label" }, svg).textContent = "TIME →";
+
+    // Identify first commit x per lane to distinguish branch-off vs merge
+    var laneFirstX = {};
+    g.commits.forEach(function (c) {
+      if (laneFirstX[c.lane] == null || c.x < laneFirstX[c.lane]) laneFirstX[c.lane] = c.x;
+    });
+
+    // Only real merges (joining a lane that already started earlier) get merge rings; branch-offs do not!
+    var mergeTargets = {};
+    var upwardBranchFrom = {};
+    g.merges.forEach(function (m) {
+      var isBranchOff = Math.abs(m[3] - laneFirstX[m[2]]) < 0.01;
+      if (!isBranchOff) mergeTargets[m[2] + ":" + m[3]] = true;
+      else if (m[2] < m[0]) upwardBranchFrom[m[0] + ":" + m[1]] = true;
+    });
+
+    // Focal commits (max 2: hotfix or tagged releases)
+    var focals = {};
+    var focalCount = 0;
+    if (g.lanes.length >= 5) {
+      g.commits.forEach(function (c, idx) {
+        if (focalCount >= 2) return;
+        if ((g.lanes[c.lane] === "hotfix" && c.label === "fix") || c.label === "v2.4") { focals[idx] = true; focalCount++; }
+      });
+    } else {
+      g.commits.forEach(function (c, idx) {
+        if (focalCount >= 2) return;
+        if (c.label === "fix" || (c.label && /^v\d/.test(c.label))) { focals[idx] = true; focalCount++; }
+      });
+    }
+
+    // 1. Single muted horizontal rail per lane
     g.lanes.forEach(function (name, l) {
       var xs = g.commits.filter(function (c) { return c.lane === l; }).map(function (c) { return c.x; });
       g.merges.forEach(function (m) { if (m[0] === l) xs.push(m[1]); if (m[2] === l) xs.push(m[3]); });
-      var x0 = l === 0 ? 0.2 : Math.min.apply(null, xs), x1 = l === 0 ? maxX + 0.4 : Math.max.apply(null, xs);
-      S.el("text", { x: 6, y: py(l) + 4, "class": "git-lane-name" }, svg).textContent = name;
-      S.el("line", { x1: px(x0), y1: py(l), x2: px(x1), y2: py(l), stroke: LANE_COLORS[l % 5], "stroke-width": 3, opacity: l === 0 ? 1 : 0.8 }, svg);
+      var x0 = l === 0 ? 0.2 : Math.min.apply(null, xs), x1 = l === 0 ? maxX + 0.35 : Math.max.apply(null, xs);
+      S.el("text", { x: 14, y: py(l) + 3, "class": "dd-zone-label" }, svg).textContent = name.toUpperCase();
+      S.el("line", { x1: px(x0), y1: py(l), x2: px(x1), y2: py(l), "class": "dd-git-rail" }, svg);
     });
+
+    // 2. Orthogonal rounded M/H/V connectors (no cubic curves, no arrowheads, drawn under dots)
     g.merges.forEach(function (m) {
-      var x1 = px(m[1]), y1 = py(m[0]), x2 = px(m[3]), y2 = py(m[2]), mx = (x1 + x2) / 2;
-      S.el("path", { d: "M" + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + x2 + " " + y2, fill: "none", stroke: LANE_COLORS[m[2] % 5], "stroke-width": 2, "stroke-dasharray": "4 3" }, svg);
+      var x1 = px(m[1]), y1 = py(m[0]), x2 = px(m[3]), y2 = py(m[2]);
+      var isBranchOff = Math.abs(m[3] - laneFirstX[m[2]]) < 0.01;
+      var r = Math.min(6, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2);
+      var sy = y2 > y1 ? 1 : -1;
+      var dStr;
+      if (isBranchOff) {
+        // Branch-off: vertical first from parent column, then horizontal onto child lane
+        dStr = "M " + x1 + "," + y1 + " V " + (y2 - sy * r) + " Q " + x1 + "," + y2 + " " + (x1 + r) + "," + y2 + " H " + x2;
+      } else {
+        // Merge: horizontal first on source lane, then vertical into merge commit column
+        dStr = "M " + x1 + "," + y1 + " H " + (x2 - r) + " Q " + x2 + "," + y1 + " " + x2 + "," + (y1 + sy * r) + " V " + y2;
+      }
+      var isHotfix = g.lanes[m[0]] === "hotfix" || g.lanes[m[2]] === "hotfix";
+      S.el("path", { d: dStr, "class": "dd-git-edge" + (isHotfix ? " focal" : "") }, svg);
     });
-    g.commits.forEach(function (c) {
-      S.el("circle", { cx: px(c.x), cy: py(c.lane), r: 7, fill: "#0b1020", stroke: LANE_COLORS[c.lane % 5], "stroke-width": 3 }, svg);
-      if (c.label) S.el("text", { x: px(c.x), y: py(c.lane) - 11, "text-anchor": "middle", "class": "git-commit-label" }, svg).textContent = c.label;
+
+    // 3. Commits, merge rings, and outlined tag/label chips on top
+    g.commits.forEach(function (c, idx) {
+      var cx = px(c.x), cy = py(c.lane), isFocal = !!focals[idx], isMerge = !!mergeTargets[c.lane + ":" + c.x];
+      if (isMerge) S.el("circle", { cx: cx, cy: cy, r: 10, "class": "dd-git-merge-ring" }, svg);
+      S.el("circle", { cx: cx, cy: cy, r: 5.5, "class": "dd-git-dot" + (isFocal ? " focal" : "") }, svg);
+      if (c.label) {
+        var tw = Math.max(24, Math.ceil((c.label.length * 8.5 * 0.62 + 10) / 4) * 4);
+        var placeBelow = !!upwardBranchFrom[c.lane + ":" + c.x];
+        var ty = placeBelow ? cy + 12 : cy - 26;
+        S.el("rect", { x: Math.round(cx - tw / 2), y: ty, width: tw, height: 15, rx: 2, "class": "dd-git-tag-box" + (isFocal ? " focal" : "") }, svg);
+        S.el("text", { x: cx, y: ty + 10.5, "text-anchor": "middle", "class": "dd-git-tag-txt" + (isFocal ? " focal" : "") }, svg).textContent = c.label;
+      }
     });
+
+    // 4. Compact horizontal legend strip
+    S.el("line", { x1: 14, y1: legendY, x2: Wd - 14, y2: legendY, "class": "dd-legend-rule" }, svg);
+    S.el("text", { x: 14, y: legendY + 22, "class": "dd-legend-head" }, svg).textContent = "LEGEND";
+    S.el("circle", { cx: 88, cy: legendY + 19, r: 4.5, "class": "dd-git-dot" }, svg);
+    S.el("text", { x: 100, y: legendY + 22, "class": "dd-legend-txt" }, svg).textContent = "Commit";
+    S.el("circle", { cx: 172, cy: legendY + 19, r: 8, "class": "dd-git-merge-ring" }, svg);
+    S.el("circle", { cx: 172, cy: legendY + 19, r: 4.5, "class": "dd-git-dot" }, svg);
+    S.el("text", { x: 188, y: legendY + 22, "class": "dd-legend-txt" }, svg).textContent = "Merge commit";
+    S.el("circle", { cx: 300, cy: legendY + 19, r: 4.5, "class": "dd-git-dot focal" }, svg);
+    S.el("text", { x: 312, y: legendY + 22, "class": "dd-legend-txt" }, svg).textContent = "Hotfix / release";
     return svg;
   }
   W["git-graph"] = function (box) {
@@ -50,7 +131,7 @@
       box.appendChild(h("figure.git-fig" + (isCur ? ".current" : ""), { "data-git": id },
         h("figcaption", null, h("strong", null, App.nodeName(id)), isCur ? h("span.ht-badge", null, "your pick")
           : h("button.btn.small", { type: "button", "data-focus-key": "git-use:" + id, onclick: function () { App.pendingFocus = "git-use:" + id; App.setPick("git-strategy", id); } }, "Use this")),
-        h("div.git-scroll", null, graphSvg(g, App.nodeName(id))),
+        h("div.dd-fig", null, h("div.dd-svg-scroll", null, graphSvg(g, App.nodeName(id)))),
         h("p.git-note", null, g.note)));
     });
     box.appendChild(learn(cur));

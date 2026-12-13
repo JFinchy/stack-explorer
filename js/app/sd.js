@@ -26,46 +26,167 @@
     App.announce("Loaded the stack for “" + q.title + "” into the Infrastructure tab. " + picks.join("; ") + ".");
   };
 
-  // Architecture diagram: boxes on a 5 × 3 grid, one flow at a time, stepped through with Previous / Next / Play.
-  // Geometry comes from SE.diagramLayout (shared with check.mjs). Controls are built once per flow and updated in place,
-  // so keyboard focus and the live announcements survive every step.
+  // Monochrome 24x24 stroked icons (Tabler-style, currentColor) matching diagram-design/references/primitive-icons.md
+  var SD_GLYPHS = {
+    browser: '<path d="M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5z"/><path d="M7 20h10"/><path d="M9 16v4"/><path d="M15 16v4"/>',
+    phone: '<path d="M7 4a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4z"/><path d="M11 5h2"/><path d="M12 18v.01"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/>',
+    shield: '<path d="M12 3a12 12 0 0 0 8.5 3A12 12 0 0 1 12 21 12 12 0 0 1 3.5 6 12 12 0 0 0 12 3z"/>',
+    lb: '<path d="M12 4v16M4 12h16M7 7l10 10M17 7L7 17"/>',
+    lambda: '<path d="M6 19l5.5-11M18 19L10.5 5H7"/>',
+    server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+    bolt: '<path d="M13 3L4 14h7l-1 7 9-11h-7l1-7z"/>',
+    db: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>',
+    stream: '<path d="M3 8c3-2 6 2 9 0s6 2 9 0M3 16c3-2 6 2 9 0s6 2 9 0"/>',
+    queue: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 12h8M8 15h5"/>',
+    dlq: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+    bucket: '<path d="M5 7c0-1.66 3.13-3 7-3s7 1.34 7 3l-1.5 12c0 1.1-2.46 2-5.5 2s-5.5-.9-5.5-2L5 7z"/><path d="M5 7c0 1.66 3.13 3 7 3s7-1.34 7-3"/>',
+    card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/>',
+    bell: '<path d="M10 5a2 2 0 1 1 4 0 7 7 0 0 1 4 6v3a4 4 0 0 0 2 3H4a4 4 0 0 0 2-3v-3a7 7 0 0 1 4-6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+    tree: '<circle cx="12" cy="5" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="M12 7v4M6 16v-3h12v3"/>',
+    pin: '<path d="M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
+    outbox: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 13h4l2 3h4l2-3h4M12 10V6m0 0l-2 2m2-2l2 2"/>',
+    worker: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+    gateway: '<path d="M4 12h5M15 12h5M9 7v10M15 7v10M9 9h6M9 15h6"/>',
+    rank: '<path d="M4 19h16M6 19v-6h3v6M10.5 19V7h3v12M15 19v-9h3v9"/>',
+    scan: '<path d="M4 7V5h2M18 5h2v2M4 17v2h2M18 19h2v-2M7 12h10"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 17l5-5 4 4 3-3 5 4"/>',
+    video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',
+    game: '<rect x="3" y="7" width="18" height="10" rx="4"/><path d="M7 12h4M9 10v4M15.5 11h.01M17.5 13h.01"/>',
+    calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h4M8 15h2M12 15h4"/>',
+    storefront: '<path d="M4 7l1-3h14l1 3M4 7v2a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0V7M5 11v9h14v-9"/>'
+  };
+
+  function makeGlyph(key, x, y) {
+    var d = SD_GLYPHS[key] || SD_GLYPHS.server;
+    var g = SVGH.el("g", { transform: "translate(" + x + " " + y + ") scale(0.583)", "class": "sd-glyph", "aria-hidden": "true" });
+    g.innerHTML = d;
+    return g;
+  }
+
+  var activeStop = null;
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden" && activeStop) activeStop();
+  });
+  App.stopSD = function () { if (activeStop) activeStop(); };
+
+  // Architecture diagram: editorial diagram-design SVG with orthogonal r=8 connectors, zones, masked labels,
+  // role-differentiated nodes, bottom legend strip, and stepped Previous / Next / Play playback.
   function sdDiagram(q, d) {
     var ws = App.state.widget, key = "diag:" + q.id;
     var st = ws[key] = ws[key] || { flow: d.flows[0].id, step: 0 };
     var wrap = h("div.sd-diag", { "data-diagram": q.id });
-    var timer = null, ui = {};
+    var timer = null, ui = {}, playing = false;
     function flowOf() { return d.flows.filter(function (f) { return f.id === st.flow; })[0] || d.flows[0]; }
     function label(id) { var n = d.nodes.filter(function (x) { return x.id === id; })[0]; return n ? n.label : id; }
     function say(i) { var f = flowOf(); App.announce("Step " + (i + 1) + " of " + f.steps.length + ": " + label(f.steps[i].from) + " to " + label(f.steps[i].to) + ". " + f.steps[i].text); }
     function stop() {
-      if (timer) { clearInterval(timer); timer = null; }
+      playing = false;
+      if (activeStop === stop) activeStop = null;
+      if (timer) { clearTimeout(timer); timer = null; }
       if (ui.play) { ui.play.textContent = "▶ Play all"; ui.play.setAttribute("aria-pressed", "false"); }
     }
     function svgFor(flow) {
       var L = SE.diagramLayout(d, flow);
-      var svg = SVGH.el("svg", { viewBox: "0 0 " + L.width + " " + L.height, "class": "sd-svg", "aria-hidden": "true" });
+      var slug = q.id + "-" + flow.id;
+      var titleId = "sd-title-" + slug, descId = "sd-desc-" + slug;
+      var svg = SVGH.el("svg", {
+        viewBox: "0 0 " + L.width + " " + L.height,
+        "class": "sd-svg",
+        role: "img",
+        "aria-labelledby": titleId + " " + descId,
+        style: "min-width:" + L.width + "px"
+      });
+      SVGH.el("title", { id: titleId }, svg).textContent = q.title + " — " + flow.label;
+      SVGH.el("desc", { id: descId }, svg).textContent = d.summary || flow.label;
+
       var defs = SVGH.el("defs", null, svg);
       ["todo", "done", "cur"].forEach(function (k) {
-        var m = SVGH.el("marker", { id: "sd-m-" + k + "-" + q.id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse", "class": "sd-m-" + k }, defs);
-        SVGH.el("path", { d: "M0,0 L10,5 L0,10 z" }, m);
+        var m = SVGH.el("marker", { id: "sd-m-" + k + "-" + q.id, viewBox: "0 0 8 6", refX: 7, refY: 3, markerWidth: 8, markerHeight: 6, orient: "auto", "class": "sd-m-" + k }, defs);
+        SVGH.el("polygon", { points: "0 0, 8 3, 0 6" }, m);
       });
-      var edges = [], nodes = {};
-      // boxes first, then arrows and numbers on top, so nothing is hidden
-      d.nodes.forEach(function (n) {
-        var b = L.boxes[n.id], g = SVGH.el("g", { "class": "sd-node" }, svg);
-        SVGH.el("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 8 }, g);
-        SVGH.el("text", { x: b.x + b.w / 2, y: b.y + 19, "text-anchor": "middle", "class": "sd-icon" }, g).textContent = n.icon || "";
-        SVGH.el("text", { x: b.x + b.w / 2, y: b.y + 37, "text-anchor": "middle" }, g).textContent = n.label;
-        nodes[n.id] = g;
+
+      // 1. Background paper
+      SVGH.el("rect", { width: "100%", height: "100%", "class": "sd-paper" }, svg);
+
+      // 2. Flat zones (behind arrows & nodes)
+      var gZones = SVGH.el("g", { "class": "sd-zones" }, svg);
+      L.zones.forEach(function (z) {
+        SVGH.el("rect", { x: z.x, y: z.y, width: z.w, height: z.h, rx: 8, "class": "sd-zone sd-zone-" + z.kind }, gZones);
+        SVGH.el("rect", { x: z.mask.x, y: z.mask.y, width: z.mask.w, height: z.mask.h, rx: 2, "class": "sd-zone-mask" }, gZones);
+        SVGH.el("text", { x: z.mask.x + z.mask.w / 2, y: z.mask.y + 9, "text-anchor": "middle", "class": "sd-zone-label" }, gZones).textContent = z.label;
       });
+
+      // 3. Connectors & masked labels (drawn BEFORE nodes)
+      var gEdges = SVGH.el("g", { "class": "sd-edges" }, svg);
+      var edges = [];
       L.edges.forEach(function (e, i) {
         if (!e) return;
-        var g = SVGH.el("g", { "class": "sd-edge" }, svg);
-        var path = SVGH.el("path", { d: "M" + e.p0.x.toFixed(1) + " " + e.p0.y.toFixed(1) + " Q" + e.c.x.toFixed(1) + " " + e.c.y.toFixed(1) + " " + e.p2.x.toFixed(1) + " " + e.p2.y.toFixed(1), fill: "none" }, g);
-        SVGH.el("circle", { cx: e.num.x, cy: e.num.y, r: SE.diagramGeometry.R }, g);
-        SVGH.el("text", { x: e.num.x, y: e.num.y + 4, "text-anchor": "middle" }, g).textContent = String(i + 1);
+        var g = SVGH.el("g", { "class": "sd-edge todo" }, gEdges);
+        var path = SVGH.el("path", { d: e.d, fill: "none", "class": "sd-edge-path kind-" + (e.kind || "default") }, g);
+        var lg = SVGH.el("g", { "class": "sd-edge-lbl" }, g);
+        SVGH.el("rect", { x: e.label.x, y: e.label.y, width: e.label.w, height: e.label.h, rx: 2, "class": "sd-lbl-mask" }, lg);
+        SVGH.el("text", { x: e.label.x + e.label.w / 2, y: e.label.y + 11, "text-anchor": "middle", "class": "sd-lbl-text" }, lg).textContent = e.label.text;
         edges.push({ g: g, path: path, from: e.from, to: e.to });
       });
+
+      // 4. Nodes (with opaque paper backing mask)
+      var gNodes = SVGH.el("g", { "class": "sd-nodes" }, svg);
+      var nodes = {};
+      d.nodes.forEach(function (n) {
+        var b = L.boxes[n.id], role = n.role || "backend";
+        var hasModal = !!(n.node && C.nodes[n.node]);
+        var attrs = { "class": "sd-node role-" + role + (hasModal ? " clickable" : "") };
+        if (hasModal) {
+          attrs.role = "button";
+          attrs.tabindex = "0";
+          attrs["data-svg-node"] = n.node;
+          attrs["data-focus-key"] = "sd-svg:" + q.id + ":" + n.id;
+          attrs["aria-label"] = "Explain " + n.label;
+        }
+        var g = SVGH.el("g", attrs, gNodes);
+        SVGH.el("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 6, "class": "sd-node-mask" }, g);
+        SVGH.el("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 6, "class": "sd-node-box" }, g);
+        var tagStr = n.tag || "SVC";
+        var tagW = Math.max(32, Math.ceil((tagStr.length * 7 * 0.74 + 12) / 4) * 4);
+        SVGH.el("rect", { x: b.x + 8, y: b.y + 7, width: tagW, height: 12, rx: 2, "class": "sd-tag-box" }, g);
+        SVGH.el("text", { x: b.x + 8 + tagW / 2, y: b.y + 16, "text-anchor": "middle", "class": "sd-tag-text" }, g).textContent = tagStr;
+        g.appendChild(makeGlyph(n.glyph, b.x + b.w - 22, b.y + 6));
+        SVGH.el("text", { x: b.cx, y: b.y + 39, "text-anchor": "middle", "class": "sd-node-name" }, g).textContent = n.label;
+        if (n.sub) SVGH.el("text", { x: b.cx, y: b.y + 54, "text-anchor": "middle", "class": "sd-node-sub" }, g).textContent = n.sub;
+        if (hasModal) {
+          g.addEventListener("click", function () { App.Modal.open(n.node, { opener: g, layer: C.nodes[n.node].layer }); });
+          g.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); App.Modal.open(n.node, { opener: g, layer: C.nodes[n.node].layer }); }
+          });
+        }
+        nodes[n.id] = g;
+      });
+
+      // 5. Horizontal bottom legend strip
+      var ly = L.legendY;
+      var gLeg = SVGH.el("g", { "class": "sd-legend", "aria-hidden": "true" }, svg);
+      SVGH.el("line", { x1: 40, y1: ly, x2: L.width - 40, y2: ly, "class": "sd-legend-rule" }, gLeg);
+      SVGH.el("text", { x: 40, y: ly + 24, "class": "sd-legend-head" }, gLeg).textContent = "LEGEND";
+      var items = [
+        { kind: "focal", text: "Focal component" },
+        { kind: "store", text: "Store / queue" },
+        { kind: "cur", text: "Current step" },
+        { kind: "done", text: "Completed step" },
+        { kind: "todo", text: "Pending / async" }
+      ];
+      var lx = 112;
+      items.forEach(function (it) {
+        if (it.kind === "focal" || it.kind === "store") {
+          SVGH.el("rect", { x: lx, y: ly + 15, width: 18, height: 12, rx: 3, "class": "sd-leg-box role-" + it.kind }, gLeg);
+        } else {
+          SVGH.el("line", { x1: lx, y1: ly + 21, x2: lx + 20, y2: ly + 21, "class": "sd-leg-line " + it.kind }, gLeg);
+        }
+        SVGH.el("text", { x: lx + 26, y: ly + 24, "class": "sd-legend-text" }, gLeg).textContent = it.text;
+        lx += 164;
+      });
+
       return { svg: svg, edges: edges, nodes: nodes };
     }
     function update(focusKey) {
@@ -76,7 +197,12 @@
         e.g.setAttribute("class", "sd-edge " + k);
         e.path.setAttribute("marker-end", "url(#sd-m-" + k + "-" + q.id + ")");
       });
-      Object.keys(ui.pic.nodes).forEach(function (id) { ui.pic.nodes[id].setAttribute("class", "sd-node" + (id === f.steps[cur].from || id === f.steps[cur].to ? " lit" : "")); });
+      Object.keys(ui.pic.nodes).forEach(function (id) {
+        var g = ui.pic.nodes[id];
+        var base = g.getAttribute("class").replace(/\s*\blit\b/g, "");
+        var isLit = id === f.steps[cur].from || id === f.steps[cur].to;
+        g.setAttribute("class", base + (isLit ? " lit" : ""));
+      });
       Array.prototype.forEach.call(ui.list.children, function (li, i) {
         li.className = i === cur ? "current" : "";
         if (i === cur) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
@@ -96,7 +222,7 @@
       ui.prev = h("button.btn.small", { type: "button", "data-focus-key": "diag-prev:" + q.id, onclick: function () { stop(); st.step--; update("diag-prev:" + q.id); say(st.step); } }, "◀ Previous");
       ui.next = h("button.btn.small", { type: "button", "data-focus-key": "diag-next:" + q.id, onclick: function () { stop(); st.step++; update("diag-next:" + q.id); say(st.step); } }, "Next ▶");
       ui.count = h("span.sd-step-count", null, "");
-      ui.play = App.reducedMotion() ? null : h("button.btn.small", { type: "button", "aria-pressed": "false", "data-focus-key": "diag-play:" + q.id, onclick: function () { if (timer) stop(); else play(); } }, "▶ Play all");
+      ui.play = App.reducedMotion() ? null : h("button.btn.small", { type: "button", "aria-pressed": "false", "data-focus-key": "diag-play:" + q.id, onclick: function () { if (playing) stop(); else play(); } }, "▶ Play all");
       wrap.appendChild(h("div.sd-diag-bar", null,
         h("div.mini-tabs", { role: "group", "aria-label": "Flow to show" }, d.flows.map(function (fl) {
           return h("button", { type: "button", "aria-pressed": fl.id === f.id ? "true" : "false", "data-focus-key": "diag-flow:" + q.id + ":" + fl.id,
@@ -118,13 +244,22 @@
       })));
     }
     function play() {
+      if (!ui.play) return;
       var f = flowOf();
+      if (activeStop && activeStop !== stop) activeStop();
+      stop();
+      playing = true;
+      activeStop = stop;
       st.step = 0; update(null); say(0);
       ui.play.textContent = "■ Stop"; ui.play.setAttribute("aria-pressed", "true");
-      timer = setInterval(function () {
-        if (!document.body.contains(wrap) || st.step >= f.steps.length - 1) { stop(); return; }
+      function tick() {
+        if (!playing || !document.body.contains(wrap) || App.state.tab !== "system-design" || st.step >= f.steps.length - 1) { stop(); return; }
         st.step++; update(null); say(st.step);
-      }, 2200);
+        if (st.step >= f.steps.length - 1) { stop(); return; }
+        timer = setTimeout(tick, 2200);
+      }
+      if (f.steps.length > 1) timer = setTimeout(tick, 2200);
+      else stop();
     }
     build(); update(null);
     return wrap;

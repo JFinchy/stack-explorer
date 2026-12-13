@@ -604,31 +604,56 @@ if (C.flows["fe-human"] && !missingContent) {
 }
 
 // ---------- system design diagrams ----------
+const SD_ROLES = ["input", "backend", "store", "external", "focal", "optional"];
+const SD_ZONE_KINDS = ["default", "security", "tx"];
+const SD_STEP_KINDS = ["default", "link", "accent", "async"];
 for (const qid of Object.keys(C.questions)) ok(C.diagrams && C.diagrams[qid], `question ${qid}: needs an architecture diagram (sd-diagrams.js)`);
 for (const [qid, d] of Object.entries(C.diagrams || {})) {
   const w = `diagram ${qid}`;
   if (!ok(C.questions[qid], `${w}: no such question`)) continue;
-  ok(arr(d.nodes) && d.nodes.length >= 3, `${w}: needs at least 3 nodes`);
+  ok(str(d.summary), `${w}: needs summary for accessible <desc>`);
+  ok(arr(d.nodes) && d.nodes.length >= 3 && d.nodes.length <= 9, `${w}: needs 3-9 nodes`);
+  ok(arr(d.zones) && d.zones.length >= 1 && d.zones.length <= 3, `${w}: needs 1-3 flat zones`);
+  const zoneCells = new Set();
+  for (const z of d.zones || []) {
+    ok(str(z.label) && z.label.length <= 28, `${w}: zone "${z.label}" needs 1-28 char label`);
+    ok(SD_ZONE_KINDS.includes(z.kind || "default"), `${w}: zone "${z.label}" bad kind`);
+    ok(Number.isInteger(z.c0) && Number.isInteger(z.c1) && z.c0 >= 0 && z.c1 >= z.c0 && z.c1 <= 4, `${w}: zone "${z.label}" bad cols`);
+    ok(Number.isInteger(z.r0) && Number.isInteger(z.r1) && z.r0 >= 0 && z.r1 >= z.r0 && z.r1 <= 2, `${w}: zone "${z.label}" bad rows`);
+    for (let c = z.c0; c <= z.c1; c++) for (let r = z.r0; r <= z.r1; r++) {
+      ok(!zoneCells.has(c + ":" + r), `${w}: overlapping zones at ${c},${r}`);
+      zoneCells.add(c + ":" + r);
+    }
+  }
   const ids = new Set(), cells = new Set();
+  let focalCount = 0;
   for (const n of d.nodes || []) {
     ok(str(n.id) && !ids.has(n.id), `${w}: node id "${n.id}" missing or duplicate`); ids.add(n.id);
     ok(str(n.label) && n.label.length <= 18, `${w}: node "${n.id}" label must be 1-18 characters to fit its box`);
+    ok(SD_ROLES.includes(n.role), `${w}: node "${n.id}" invalid role "${n.role}"`);
+    if (n.role === "focal") focalCount++;
+    ok(str(n.tag) && n.tag.length <= 8, `${w}: node "${n.id}" tag must be 1-8 chars`);
+    ok(str(n.sub) && n.sub.length <= 22, `${w}: node "${n.id}" sublabel must be 1-22 chars`);
+    ok(str(n.glyph), `${w}: node "${n.id}" missing glyph`);
     ok(Number.isInteger(n.col) && n.col >= 0 && n.col <= 4 && Number.isInteger(n.row) && n.row >= 0 && n.row <= 2, `${w}: node "${n.id}" needs col 0-4 and row 0-2`);
     ok(!cells.has(n.col + ":" + n.row), `${w}: two nodes share cell ${n.col},${n.row}`); cells.add(n.col + ":" + n.row);
     if (n.node) ok(C.nodes[n.node], `${w}: node "${n.id}" links unknown catalog node "${n.node}"`);
   }
+  ok(focalCount >= 1 && focalCount <= 2, `${w}: needs 1-2 focal nodes (got ${focalCount})`);
   ok(arr(d.flows) && d.flows.length >= 1, `${w}: needs at least one flow`);
   const used = new Set();
   for (const f of d.flows || []) {
     ok(str(f.id) && str(f.label) && arr(f.steps) && f.steps.length >= 3, `${w}: flow "${f.id}" needs id, label and at least 3 steps`);
     for (const st of f.steps || []) {
       ok(ids.has(st.from) && ids.has(st.to) && st.from !== st.to, `${w}/${f.id}: step "${st.text}" must join two different known nodes`);
+      ok(str(st.tag) && st.tag.length <= 14, `${w}/${f.id}: step tag "${st.tag}" must be 1-14 chars`);
+      ok(SD_STEP_KINDS.includes(st.kind || "default"), `${w}/${f.id}: bad step kind "${st.kind}"`);
       ok(str(st.text), `${w}/${f.id}: every step needs text`);
       used.add(st.from); used.add(st.to);
     }
   }
   for (const id of ids) ok(used.has(id), `${w}: node "${id}" is not used by any step`);
-  // geometry: every arrow clears the other boxes and every step number has its own spot (SE.diagramLayout)
+  // geometry: orthogonal routing, fanned ports, clear labels and zero box crossings (SE.diagramLayout)
   for (const f of d.flows || []) {
     try { const L = SE.diagramLayout(d, f); ok(L.problems.length === 0, `${w}/${f.id}: layout ${L.problems.join("; ")}`); }
     catch (e) { ok(false, `${w}/${f.id}: layout threw ${e.message}`); }

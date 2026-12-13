@@ -202,14 +202,18 @@ CATALOG.widgets.dataloader = { id, tab, layer, title, intro };
 
 ```js
 {
-  nodes: [{ id: "api", label: "API + Lambda", icon: "λ", col: 2, row: 1, node: "lambda" }],  // col 0-4, row 0-2, one node per cell,
-                                                                                          // label ≤ 18 chars, node = optional catalog link
+  summary: "One-sentence description for the SVG <desc>.",                                 // checked
+  zones: [{ label: "API & STORAGE", c0: 2, r0: 1, c1: 4, r1: 2, kind: "default" }],       // 1–3 non-overlapping flat zones
+  nodes: [{ id: "api", label: "API + Lambda", icon: "λ", col: 2, row: 1,                  // 3–9 nodes, col 0-4, row 0-2, one per cell
+            role: "focal", tag: "API", sub: "base62 PutItem", glyph: "lambda",            // 1–2 focal nodes; tag ≤ 8; sub ≤ 22
+            node: "lambda" }],                                                            // optional catalog link
   flows: [{ id: "create", label: "Create a short link",
-            steps: [{ from: "user", to: "cdn", text: "POST /links with the long URL" }] }]       // ≥ 3 steps; every node used (checked)
+            steps: [{ from: "user", to: "cdn", tag: "POST /LINKS", kind: "link",          // tag ≤ 14; kind: default|link|accent|async
+                      text: "POST /links with the long URL" }] }]                         // ≥ 3 steps; every node used (checked)
 }
 ```
 
-The layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.js`; `check.mjs` fails a diagram when an arrow cannot get around a box or a step number has no clear spot. Fix it by moving a box to a free cell.
+The orthogonal layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.js` on a 4px grid (`r=8` elbows, fanned ports, crossing bridges, masked labels 6–10px off strokes, and a bottom legend strip); `check.mjs` fails any diagram with overlapping zones, missing metadata, or geometry problems.
 
 ---
 

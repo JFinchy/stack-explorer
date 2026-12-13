@@ -143,7 +143,10 @@
       },
       after: function () { return App.renderSummary(); }
     });
-    views["system-design"] = { render: function () { App.renderSD(panelOf("system-design")); } };
+    views["system-design"] = {
+      render: function () { if (App.stopSD) App.stopSD(); App.renderSD(panelOf("system-design")); },
+      hide: function () { if (App.stopSD) App.stopSD(); }
+    };
     views.frontend = App.frontendView ? App.frontendView(panelOf("frontend")) : { render: function () {
       var p = panelOf("frontend"); p.innerHTML = "";
       p.appendChild(h("div.tab-intro", null, h("div", null, h("h1", null, "Frontend"), h("p", null, "The frontend lifecycle tab is being built."))));

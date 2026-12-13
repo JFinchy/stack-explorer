@@ -2,7 +2,7 @@
    and a TLS handshake step-through with failure modes. Pure model functions are exposed on App for tests. */
 (function (root) {
   "use strict";
-  var App = root.App, C = App.C, h = App.h;
+  var App = root.App, C = App.C, h = App.h, S = root.SVGH;
   var W = App.widgets;
   function ws(id) { return (App.state.widget[id] = App.state.widget[id] || {}); }
   function ex(id) { return (C.nodes[id] && C.nodes[id].extras) || {}; }
@@ -95,6 +95,123 @@
   };
 
   // 2. TLS handshake step-through -----------------------------------------------------------
+  var TLS_SHORT = [
+    "TCP SYN / ACK",
+    "ClientHello (SNI, ALPN)",
+    "ServerHello + KeyShare",
+    "Cert + Verify + Finished",
+    "Verify Cert Chain",
+    "Finished + GET /",
+    "HTTP/2 200 (Encrypted)"
+  ];
+  function tlsSeqSvg(Hdata, n, f, st) {
+    var Wd = 628, xc = 160, xs = 468, rowH = 44, y0 = 96;
+    var failed = st.kind === "fail";
+    var bodyEnd = y0 + (n - 1) * rowH + (failed ? 54 : 28);
+    var legendY = bodyEnd + 16;
+    var H = legendY + 44;
+    var svg = S.el("svg", {
+      viewBox: "0 0 " + Wd + " " + H, "class": "dd-svg", role: "img",
+      "aria-labelledby": "tls-svg-title tls-svg-desc",
+      style: "min-width:" + Wd + "px"
+    });
+    S.el("title", { id: "tls-svg-title" }, svg).textContent = "TLS 1.3 handshake sequence";
+    S.el("desc", { id: "tls-svg-desc" }, svg).textContent = failed
+      ? "TLS handshake failed at step " + n + ": " + st.f.error
+      : "TLS handshake showing " + n + " of " + Hdata.steps.length + " messages between Browser and Server.";
+    var defs = S.el("defs", null, svg);
+    [["muted", "dd-m-muted"], ["link", "dd-m-link"], ["accent", "dd-m-accent"]].forEach(function (pair) {
+      var mk = S.el("marker", { id: "tls-m-" + pair[0], viewBox: "0 0 8 6", refX: 7, refY: 3, markerWidth: 8, markerHeight: 6, orient: "auto", "class": pair[1] }, defs);
+      S.el("polygon", { points: "0 0, 8 3, 0 6" }, mk);
+    });
+    S.el("rect", { width: "100%", height: "100%", "class": "dd-paper" }, svg);
+
+    // Lifelines & activation bars (drawn behind messages)
+    S.el("line", { x1: xc, y1: 60, x2: xc, y2: bodyEnd, "class": "dd-lifeline" }, svg);
+    S.el("line", { x1: xs, y1: 60, x2: xs, y2: bodyEnd, "class": "dd-lifeline" }, svg);
+    S.el("rect", { x: xc - 4, y: 80, width: 8, height: bodyEnd - 88, "class": "dd-actbar" }, svg);
+    if (n >= 1) S.el("rect", { x: xs - 4, y: 88, width: 8, height: bodyEnd - 96, "class": "dd-actbar" }, svg);
+
+    // Failure ALT / ABORT fragment frame if failed (error banner placed below arrow/loop to avoid label collision)
+    if (failed) {
+      var failY = y0 + (n - 1) * rowH, fy = failY - 28, fh = 70;
+      S.el("rect", { x: 44, y: fy, width: Wd - 88, height: fh, rx: 4, "class": "dd-frag" }, svg);
+      S.el("rect", { x: 44, y: fy, width: 64, height: 16, rx: 2, "class": "dd-frag-tab" }, svg);
+      S.el("text", { x: 76, y: fy + 11, "text-anchor": "middle", "class": "dd-frag-txt" }, svg).textContent = "ABORT";
+      var errShort = st.f.error.length > 42 ? st.f.error.slice(0, 41) + "…" : st.f.error;
+      var errTxt = "[" + errShort + "]";
+      var emw = Math.min(Wd - 112, Math.ceil((errTxt.length * 8 * 0.62 + 16) / 4) * 4);
+      var midErrX = (xc + xs) / 2;
+      S.el("rect", { x: Math.round(midErrX - emw / 2), y: failY + 20, width: emw, height: 15, rx: 2, "class": "dd-lbl-mask" }, svg);
+      S.el("text", { x: midErrX, y: failY + 30.5, "text-anchor": "middle", "class": "dd-lbl-text accent" }, svg).textContent = errTxt;
+    }
+
+    // Actor boxes at top
+    [
+      { x: xc - 68, tag: "CLIENT", name: "Browser", sub: "TLS 1.3 + ALPN", role: "input" },
+      { x: xs - 68, tag: "ORIGIN", name: "Server", sub: "port 443 · cert", role: failed ? "focal" : "backend" }
+    ].forEach(function (a) {
+      var g = S.el("g", { "class": "dd-node role-" + a.role }, svg);
+      S.el("rect", { x: a.x, y: 12, width: 136, height: 48, rx: 6, "class": "dd-node-mask" }, g);
+      S.el("rect", { x: a.x, y: 12, width: 136, height: 48, rx: 6, "class": "dd-node-box" }, g);
+      var tw = 44;
+      S.el("rect", { x: a.x + 8, y: 18, width: tw, height: 11, rx: 2, "class": "dd-tag-box" }, g);
+      S.el("text", { x: a.x + 8 + tw / 2, y: 26, "text-anchor": "middle", "class": "dd-tag-text" }, g).textContent = a.tag;
+      S.el("text", { x: a.x + 68, y: 40, "text-anchor": "middle", "class": "dd-name" }, g).textContent = a.name;
+      S.el("text", { x: a.x + 68, y: 53, "text-anchor": "middle", "class": "dd-sub" }, g).textContent = a.sub;
+    });
+
+    // Messages
+    for (var i = 0; i < n; i++) {
+      var step = Hdata.steps[i], y = y0 + i * rowH;
+      var isFail = f && i === f.failAt;
+      var isDoneFinal = !f && i === Hdata.steps.length - 1;
+      var lbl = (i + 1) + " · " + (TLS_SHORT[i] || step.msg).toUpperCase();
+      var mw = Math.ceil((lbl.length * 8 * 0.62 + 12) / 4) * 4;
+
+      if (step.local) {
+        // Self-message U-loop on Browser lifeline
+        var lx = xc + 4, loopW = 36;
+        S.el("path", {
+          d: "M " + lx + "," + (y - 8) + " H " + (lx + loopW - 6) + " Q " + (lx + loopW) + "," + (y - 8) + " " + (lx + loopW) + "," + (y - 2) +
+             " V " + (y + 6) + " Q " + (lx + loopW) + "," + (y + 12) + " " + (lx + loopW - 6) + "," + (y + 12) + " H " + (lx + 2),
+          "class": isFail ? "dd-edge-accent" : "dd-edge",
+          "marker-end": "url(#tls-m-" + (isFail ? "accent" : "muted") + ")"
+        }, svg);
+        S.el("rect", { x: lx + loopW + 10, y: y - 6, width: mw, height: 14, rx: 2, "class": "dd-lbl-mask" }, svg);
+        S.el("text", { x: lx + loopW + 10 + mw / 2, y: y + 4, "text-anchor": "middle", "class": "dd-lbl-text" + (isFail ? " accent" : "") }, svg).textContent = lbl;
+        if (isFail) {
+          S.el("text", { x: xc - 16, y: y + 5, "text-anchor": "middle", "class": "dd-lbl-text accent", style: "font-size:13px" }, svg).textContent = "✗";
+        }
+      } else {
+        var toServer = step.from === "client";
+        var x1 = toServer ? xc + 4 : xs - 4;
+        var x2 = toServer ? xs - 6 : xc + 6;
+        var cls = isFail ? "dd-edge-accent" : isDoneFinal ? "dd-edge-accent" : toServer ? "dd-edge-link" : "dd-edge-async";
+        var mkId = isFail || isDoneFinal ? "accent" : toServer ? "link" : "muted";
+        S.el("line", { x1: x1, y1: y, x2: x2, y2: y, "class": cls, "marker-end": "url(#tls-m-" + mkId + ")" }, svg);
+        var midX = (xc + xs) / 2;
+        S.el("rect", { x: Math.round(midX - mw / 2), y: y - 22, width: mw, height: 14, rx: 2, "class": "dd-lbl-mask" }, svg);
+        S.el("text", { x: midX, y: y - 12, "text-anchor": "middle", "class": "dd-lbl-text" + (isFail || isDoneFinal ? " accent" : toServer ? " link" : "") }, svg).textContent = lbl;
+        if (isFail) {
+          S.el("text", { x: (toServer ? xs + 16 : xc - 16), y: y + 4, "text-anchor": "middle", "class": "dd-lbl-text accent", style: "font-size:13px" }, svg).textContent = "✗";
+        }
+      }
+    }
+
+    // Legend strip
+    S.el("line", { x1: 24, y1: legendY, x2: Wd - 24, y2: legendY, "class": "dd-legend-rule" }, svg);
+    S.el("text", { x: 24, y: legendY + 22, "class": "dd-legend-head" }, svg).textContent = "LEGEND";
+    [
+      { cls: "dd-edge-link", x: 96, txt: "Client → Server" },
+      { cls: "dd-edge-async", x: 248, txt: "Server return" },
+      { cls: "dd-edge-accent", x: 400, txt: failed ? "Failure / abort" : "Encrypted app data" }
+    ].forEach(function (it) {
+      S.el("line", { x1: it.x, y1: legendY + 19, x2: it.x + 20, y2: legendY + 19, "class": it.cls }, svg);
+      S.el("text", { x: it.x + 26, y: legendY + 22, "class": "dd-legend-txt" }, svg).textContent = it.txt;
+    });
+    return h("div.dd-fig", null, h("div.dd-svg-scroll", null, svg));
+  }
   W["tls-steps"] = function (box) {
     var H = ex("tls-handshake").handshake; if (!H) return;
     var s = ws("tls-steps"); if (s.shown == null) { s.shown = 1; s.fail = "none"; }
@@ -123,6 +240,7 @@
         h("button.btn.small.primary", { type: "button", "data-focus-key": "tls:next", disabled: n >= limit() ? true : null, onclick: function () { s.shown = n + 1; redraw(); } }, "Next step →"),
         h("button.btn.small", { type: "button", "data-focus-key": "tls:all", disabled: n >= limit() ? true : null, onclick: function () { s.shown = limit(); redraw(); } }, "Show all"),
         h("button.btn.small", { type: "button", "data-focus-key": "tls:restart", onclick: function () { s.shown = 1; redraw(); } }, "Restart")));
+      b.appendChild(tlsSeqSvg(H, n, f, st));
       b.appendChild(h("ol.tls-seq", { "data-tls": "steps" }, H.steps.slice(0, n).map(function (x, i) {
         var failed = f && i === f.failAt;
         var dir = x.local ? "in the browser" : x.from === "client" ? "browser → server" : "server → browser";

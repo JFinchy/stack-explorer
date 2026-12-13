@@ -432,7 +432,7 @@
           { at: "ALB → Istio ingress gateway", does: "Envoy gateway receives outside traffic", kind: "lb" },
           { at: "node ztunnel (orders' node)", does: "Unwraps mTLS (HBONE tunnel), applies L4 authorization, counts bytes", kind: "proxy" },
           { at: "orders pod: app container", does: "Business logic; no proxy inside the pod", kind: "app" },
-          { at: "payments waypoint (optional, L7)", does: "Retries, timeouts, 90/10 split and HTTP authorization for payments only", kind: "proxy" },
+          { at: "payments waypoint (optional, L7)", does: "Receives HBONE mTLS from orders' node ztunnel; handles retries, timeouts, 90/10 split and HTTP authorization", kind: "proxy" },
           { at: "node ztunnel (payments' node)", does: "Carries the call over mTLS and hands it to the pod", kind: "proxy" },
           { at: "payments pod: app container", does: "Receives the request", kind: "app" }
         ],
