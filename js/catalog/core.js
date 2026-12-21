@@ -16,7 +16,8 @@
     { id: "infra", title: "Infrastructure", hash: "" },
     { id: "system-design", title: "System design", hash: "system-design" },
     { id: "frontend", title: "Frontend", hash: "frontend" },
-    { id: "delivery", title: "Delivery", hash: "delivery" }
+    { id: "delivery", title: "Delivery", hash: "delivery" },
+    { id: "security", title: "Security", hash: "security" }
   ];
   C._dupes = C._dupes || [];
 
@@ -36,6 +37,16 @@
   C.addRules = function (list) { list.forEach(function (r) { C.rules.push(r); }); };
   C.diagrams = C.diagrams || {};
   C.addQuestionDiagrams = function (entries) { add(C.diagrams, entries, "diagram"); };
+  C.securityScenarios = C.securityScenarios || {};
+  C.securityDiagrams = C.securityDiagrams || {};
+  C.layerAttacks = C.layerAttacks || {};
+  C.hardening = C.hardening || [];
+  C.addSecurityScenarios = function (entries) { add(C.securityScenarios, entries, "security-scenario"); };
+  C.addSecurityDiagrams = function (entries) { add(C.securityDiagrams, entries, "security-diagram"); };
+  C.addLayerAttacks = function (entries) {
+    Object.keys(entries).forEach(function (k) { C.layerAttacks[k] = (C.layerAttacks[k] || []).concat(entries[k]); });
+  };
+  C.addHardening = function (list) { list.forEach(function (x) { C.hardening.push(x); }); };
 
   root.CATALOG = C;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -59,7 +59,28 @@ function tabBody(tab) {
     Object.values(C.questions).forEach((q) => out.push(`- **${q.title}:** ${q.prompt} Building blocks: ${q.blocks.map((b) => name(b.id)).join(", ")}.`));
     out.push("", "Interactive widgets: " + Object.values(C.widgets).filter((w) => w.tab === "system-design").map((w) => `${w.title} (${w.intro || ""})`).join("; "));
   }
+  if (tab === "security") {
+    out.push("", "Each walkthrough examines how an attack enters the stack, what breaks, how hardened controls mitigate it step by step, bypasses to watch for, and a progressive hardening ladder.", "");
+    Object.values(C.securityScenarios || {}).forEach((s) => out.push(`- **${s.title} (${s.surface}):** ${s.prompt} Defenses: ${s.defenses.map((d) => name(d.id)).join(", ")}.`));
+    out.push("", "Interactive simulators: " + Object.values(C.widgets).filter((w) => w.tab === "security").map((w) => `${w.title} (${w.intro || ""})`).join("; "));
+  }
   return out.join("\n");
+}
+function securityBody(s) {
+  const out = [`## ${s.title}`, `**Attack surface:** ${s.surface}`, s.prompt,
+    "### How the attack works\n**Entry:** " + s.mechanism.entry + "\n" + list(s.mechanism.steps) + "\n\n**Attacker goal:** " + s.mechanism.goal,
+    "### Blast radius & signals\nWhat breaks:\n" + list(s.impact.blastRadius) + "\n\nSignals & HTTP codes:\n" + list(s.impact.signals),
+    "### Hardened stack\n" + Object.entries(s.stack.picks).map(([p, v]) => `- ${C.pickers[p] ? C.pickers[p].label : p}: ${name(v)}`).join("\n") + "\n\n" + s.stack.why];
+  const d = C.securityDiagrams && C.securityDiagrams[s.id];
+  if (d) d.flows.forEach((f) => {
+    const lab = (id) => (d.nodes.find((n) => n.id === id) || {}).label || id;
+    out.push(`### Flow: ${f.label}\n` + f.steps.map((st, i) => `${i + 1}. ${lab(st.from)} → ${lab(st.to)}: ${st.text}`).join("\n"));
+  });
+  out.push("### Defenses used\n" + s.defenses.map((x) => `- **${name(x.id)}:** ${x.why}`).join("\n"));
+  out.push("### Defense trade-offs\n" + s.tradeoffs.map((t) => `- **${t.a} vs ${t.b}.** Pick ${t.a}: ${t.pickA} Pick ${t.b}: ${t.pickB}`).join("\n"));
+  out.push("### Bypass modes & real fixes\n" + s.bypasses.map((b) => `- **${b.title}.** ${b.detail} Real fix: ${b.mitigation}`).join("\n"));
+  out.push("### Hardening ladder\n" + s.ladder.map((l) => `- **${l.tier}:** ${l.changes.join("; ")}`).join("\n"));
+  return out.join("\n\n");
 }
 function questionBody(q) {
   const out = [`## ${q.title}`, q.prompt,
@@ -84,7 +105,8 @@ const TAB_FOCUS = {
   infra: "how a request travels from a client through the edge, auth, network, compute, caches and databases, and what each layer protects against",
   "system-design": "how classic system design questions map onto a small set of reusable building blocks, and how to reason about trade-offs",
   frontend: "how a page gets built, delivered, rendered and made interactive in the browser, and how each rendering strategy changes what users wait for",
-  delivery: "how a code change travels from a laptop through review, CI, versioning and deploy strategies to users, and how teams limit damage when it is bad"
+  delivery: "how a code change travels from a laptop through review, CI, versioning and deploy strategies to users, and how teams limit damage when it is bad",
+  security: "how attackers target each layer of a modern web stack, how DDoS/XSS/CSRF/SQLi/SSRF/BOLA and supply-chain attacks work, and how layered defenses harden the whole architecture"
 };
 for (const t of C.tabs) packs.push({ id: "tab-" + t.id, title: `${t.title} tab: overview`, focus: TAB_FOCUS[t.id] || t.title, body: `## The ${t.title} tab at a glance\n\n` + tabBody(t.id) });
 
@@ -96,6 +118,9 @@ for (const l of layers.filter((x) => x.tab === "infra" && x.id !== "realtime")) 
 const bb = layer("building-blocks");
 if (bb) packs.push({ id: "sd-building-blocks", title: "System design: building blocks", focus: "the reusable techniques behind most system design answers, when to reach for each, and how they fail", body: layerBody(bb) });
 for (const q of Object.values(C.questions)) packs.push({ id: "sd-" + q.id.replace(/^q-/, ""), title: "System design: " + q.title, focus: "walk through this design question: requirements, the rough numbers, the architecture flow step by step, the trade-offs and where it breaks", body: questionBody(q) });
+const sb = layer("sec-blocks");
+if (sb) packs.push({ id: "sec-sec-blocks", title: "Security: building blocks", focus: "the foundational security patterns behind defense in depth, zero trust, CSP, CSRF, parameterized queries, BOLA and DDoS mitigation", body: layerBody(sb) });
+for (const s of Object.values(C.securityScenarios || {})) packs.push({ id: "sec-" + s.id.replace(/^sec-/, ""), title: "Security: " + s.title, focus: "walk through how this attack enters the system, what breaks, how hardened controls block it, common bypasses and a progressive hardening ladder", body: securityBody(s) });
 for (const tab of ["frontend", "delivery"]) for (const l of layers.filter((x) => x.tab === tab)) packs.push({ id: l.id, title: tabTitle(tab) + ": " + l.title, focus: l.blurb, body: layerBody(l) });
 
 const dir = path.join(ROOT, "audio", "sources");

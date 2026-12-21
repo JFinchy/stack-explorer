@@ -60,6 +60,7 @@
   function refreshWidgets(tab) {
     var v = views[tab], panel = panelOf(tab);
     if (tab === "system-design") { App.renderSD(panel); return; }
+    if (tab === "security") { App.renderSecurity(panel); return; }
     App.preservingFocus(function () {
       panel.querySelectorAll("details.widget[data-widget]").forEach(function (det) {
         var wid = det.getAttribute("data-widget"), w = C.widgets[wid];
@@ -144,8 +145,12 @@
       after: function () { return App.renderSummary(); }
     });
     views["system-design"] = {
-      render: function () { if (App.stopSD) App.stopSD(); App.renderSD(panelOf("system-design")); },
-      hide: function () { if (App.stopSD) App.stopSD(); }
+      render: function () { if (App.stopStepDiagrams) App.stopStepDiagrams(); App.renderSD(panelOf("system-design")); },
+      hide: function () { if (App.stopStepDiagrams) App.stopStepDiagrams(); }
+    };
+    views.security = {
+      render: function () { if (App.stopStepDiagrams) App.stopStepDiagrams(); App.renderSecurity(panelOf("security")); },
+      hide: function () { if (App.stopStepDiagrams) App.stopStepDiagrams(); }
     };
     views.frontend = App.frontendView ? App.frontendView(panelOf("frontend")) : { render: function () {
       var p = panelOf("frontend"); p.innerHTML = "";

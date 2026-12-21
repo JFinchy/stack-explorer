@@ -16,6 +16,7 @@
     if (layer.audio) return layer.audio;
     if (layer.tab === "infra") return "infra-" + layer.id;   // clients and real-time share infra-clients (button on Clients)
     if (layer.tab === "system-design") return "sd-" + layer.id;
+    if (layer.tab === "security") return "sec-" + layer.id;
     return layer.id;
   };
 

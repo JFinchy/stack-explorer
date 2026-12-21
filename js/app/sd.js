@@ -55,7 +55,17 @@
     video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',
     game: '<rect x="3" y="7" width="18" height="10" rx="4"/><path d="M7 12h4M9 10v4M15.5 11h.01M17.5 13h.01"/>',
     calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h4M8 15h2M12 15h4"/>',
-    storefront: '<path d="M4 7l1-3h14l1 3M4 7v2a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0V7M5 11v9h14v-9"/>'
+    storefront: '<path d="M4 7l1-3h14l1 3M4 7v2a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0V7M5 11v9h14v-9"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/><circle cx="12" cy="16" r="1"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L19 4m-3 3l2 2m-4-1l2 2"/>',
+    alert: '<path d="M12 3L2 20h20L12 3z"/><path d="M12 9v5m0 3h.01"/>',
+    bot: '<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/>',
+    code: '<path d="M7 8l-4 4 4 4M17 8l4 4-4 4M14 4l-4 16"/>',
+    cookie: '<path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5z"/><path d="M8.5 8.5h.01M11 15h.01M15.5 13.5h.01"/>',
+    eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>',
+    terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3m5 0h5"/>',
+    pkg: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+    ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>'
   };
 
   function makeGlyph(key, x, y) {
@@ -70,11 +80,15 @@
     if (document.visibilityState === "hidden" && activeStop) activeStop();
   });
   App.stopSD = function () { if (activeStop) activeStop(); };
+  App.stopStepDiagrams = App.stopSD;
 
   // Architecture diagram: editorial diagram-design SVG with orthogonal r=8 connectors, zones, masked labels,
   // role-differentiated nodes, bottom legend strip, and stepped Previous / Next / Play playback.
-  function sdDiagram(q, d) {
-    var ws = App.state.widget, key = "diag:" + q.id;
+  function createStepDiagram(q, d, opts) {
+    opts = opts || {};
+    var tabId = opts.tab || "system-design";
+    var keyPrefix = opts.keyPrefix || "diag";
+    var ws = App.state.widget, key = keyPrefix + ":" + q.id;
     var st = ws[key] = ws[key] || { flow: d.flows[0].id, step: 0 };
     var wrap = h("div.sd-diag", { "data-diagram": q.id });
     var timer = null, ui = {}, playing = false;
@@ -219,20 +233,20 @@
       var f = flowOf();
       ui.pic = svgFor(f);
       wrap.innerHTML = "";
-      ui.prev = h("button.btn.small", { type: "button", "data-focus-key": "diag-prev:" + q.id, onclick: function () { stop(); st.step--; update("diag-prev:" + q.id); say(st.step); } }, "◀ Previous");
-      ui.next = h("button.btn.small", { type: "button", "data-focus-key": "diag-next:" + q.id, onclick: function () { stop(); st.step++; update("diag-next:" + q.id); say(st.step); } }, "Next ▶");
+      ui.prev = h("button.btn.small", { type: "button", "data-focus-key": keyPrefix + "-prev:" + q.id, onclick: function () { stop(); st.step--; update(keyPrefix + "-prev:" + q.id); say(st.step); } }, "◀ Previous");
+      ui.next = h("button.btn.small", { type: "button", "data-focus-key": keyPrefix + "-next:" + q.id, onclick: function () { stop(); st.step++; update(keyPrefix + "-next:" + q.id); say(st.step); } }, "Next ▶");
       ui.count = h("span.sd-step-count", null, "");
-      ui.play = App.reducedMotion() ? null : h("button.btn.small", { type: "button", "aria-pressed": "false", "data-focus-key": "diag-play:" + q.id, onclick: function () { if (playing) stop(); else play(); } }, "▶ Play all");
+      ui.play = App.reducedMotion() ? null : h("button.btn.small", { type: "button", "aria-pressed": "false", "data-focus-key": keyPrefix + "-play:" + q.id, onclick: function () { if (playing) stop(); else play(); } }, "▶ Play all");
       wrap.appendChild(h("div.sd-diag-bar", null,
         h("div.mini-tabs", { role: "group", "aria-label": "Flow to show" }, d.flows.map(function (fl) {
-          return h("button", { type: "button", "aria-pressed": fl.id === f.id ? "true" : "false", "data-focus-key": "diag-flow:" + q.id + ":" + fl.id,
-            onclick: function () { st.flow = fl.id; st.step = 0; build(); update("diag-flow:" + q.id + ":" + fl.id); App.announce(fl.label + ", " + fl.steps.length + " steps."); } }, fl.label);
+          return h("button", { type: "button", "aria-pressed": fl.id === f.id ? "true" : "false", "data-focus-key": keyPrefix + "-flow:" + q.id + ":" + fl.id,
+            onclick: function () { st.flow = fl.id; st.step = 0; build(); update(keyPrefix + "-flow:" + q.id + ":" + fl.id); App.announce(fl.label + ", " + fl.steps.length + " steps."); } }, fl.label);
         })),
         h("div.sd-step-ctl", null, ui.prev, ui.count, ui.next, ui.play)));
       wrap.appendChild(h("div.sd-svg-scroll", null, ui.pic.svg));
       ui.list = h("ol.sd-steps", { "aria-label": f.label + ", steps" }, f.steps.map(function (s, i) {
         return h("li", { "data-step": i },
-          h("button.linkish", { type: "button", "data-focus-key": "diag-step:" + q.id + ":" + i, onclick: function () { stop(); st.step = i; update("diag-step:" + q.id + ":" + i); say(i); } },
+          h("button.linkish", { type: "button", "data-focus-key": keyPrefix + "-step:" + q.id + ":" + i, onclick: function () { stop(); st.step = i; update(keyPrefix + "-step:" + q.id + ":" + i); say(i); } },
             h("strong", null, label(s.from) + " → " + label(s.to) + ": "), s.text));
       }));
       wrap.appendChild(ui.list);
@@ -253,7 +267,7 @@
       st.step = 0; update(null); say(0);
       ui.play.textContent = "■ Stop"; ui.play.setAttribute("aria-pressed", "true");
       function tick() {
-        if (!playing || !document.body.contains(wrap) || App.state.tab !== "system-design" || st.step >= f.steps.length - 1) { stop(); return; }
+        if (!playing || !document.body.contains(wrap) || App.state.tab !== tabId || st.step >= f.steps.length - 1) { stop(); return; }
         st.step++; update(null); say(st.step);
         if (st.step >= f.steps.length - 1) { stop(); return; }
         timer = setTimeout(tick, 2200);
@@ -264,6 +278,8 @@
     build(); update(null);
     return wrap;
   }
+  App.createStepDiagram = createStepDiagram;
+  function sdDiagram(q, d) { return createStepDiagram(q, d, { tab: "system-design", keyPrefix: "diag" }); }
 
   function questionCard(q) {
     var ws = App.state.widget;

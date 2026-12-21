@@ -1039,6 +1039,92 @@
     ok(/Zscaler/.test(chip("sse-ztna").textContent), "private access band untouched");
   });
 
+  // ======================= SECURITY =======================
+  T("security", "Security tab renders 8 walkthroughs with 7 sections and stepped Attack/Defended diagrams, plus Load hardened stack", function () {
+    reset();
+    App.switchTab("security");
+    var scenarios = Object.keys(C.securityScenarios);
+    eq(scenarios.length, 8, "8 security scenarios");
+    eq($$("#panel-security .sec-card").length, 8, "8 scenario cards rendered");
+    scenarios.forEach(function (sid) {
+      var card = $('#panel-security [data-scenario="' + sid + '"]');
+      ok(card, sid + " card present");
+      eq($$('[data-ssec]:not([data-ssec="arch"])', card).length, 7, sid + " has 7 sections");
+      ok($('[data-ssec="arch"] .sd-diag', card), sid + " has stepped editorial diagram");
+    });
+    var ddosCard = $("#sec-ddos");
+    ddosCard.open = true;
+    var diag = $('[data-diagram="sec-ddos"]', ddosCard);
+    eq($$('.mini-tabs button', diag).length, 2, "two diagram flows (Attack vs Defended)");
+    $('[data-focus-key="sdiag-next:sec-ddos"]', diag).click();
+    ok(/Step 2 of/.test($(".sd-step-count", diag).textContent), "Next steps Attack flow");
+    $('[data-focus-key="sdiag-flow:sec-ddos:defended"]', diag).click();
+    ok(/Step 1 of 6/.test($(".sd-step-count", diag).textContent), "switching to Defended flow resets step");
+    // Surface filter narrows then restores
+    $('#panel-security [data-focus-key="sec-filter:frontend"]').click();
+    eq($$("#panel-security .sec-card").length, 2, "frontend filter shows XSS and CSRF");
+    $('#panel-security [data-focus-key="sec-filter:all"]').click();
+    eq($$("#panel-security .sec-card").length, 8, "all filter restores 8 cards");
+    // Load hardened stack switches to Infrastructure
+    $('#panel-security [data-sec-load="sec-ssrf-imds"]').click();
+    eq(App.state.tab, "infra", "switched to Infrastructure tab");
+    eq(App.state.stack.picks.compute, "eks", "SSRF hardened stack selects EKS");
+    eq(App.state.stack.picks.mesh, "mesh-istio-ambient", "SSRF hardened stack selects Istio Ambient");
+    ddosCard.open = false;
+  });
+
+  T("security", "per-layer attack vectors show across tabs, react to WAF toggle, and deep-link to Security walkthrough", function () {
+    reset();
+    ok($$("#panel-infra .band-threats").length >= 9, "Infrastructure bands have threat drawers");
+    App.switchTab("frontend");
+    ok($$("#panel-frontend .band-threats").length >= 5, "Frontend bands have threat drawers");
+    App.switchTab("delivery");
+    ok($$("#panel-delivery .band-threats").length >= 5, "Delivery bands have threat drawers");
+    App.switchTab("infra");
+    var edgeThreats = $('#panel-infra [data-threats="edge"]');
+    ok(!$(".threat-exp-badge", edgeThreats), "default stack has no edge exposure badge");
+    App.setToggle("waf", false, { silent: true });
+    edgeThreats = $('#panel-infra [data-threats="edge"]');
+    ok($(".threat-exp-badge", edgeThreats), "turning WAF off surfaces edge exposure badge");
+    edgeThreats.open = true;
+    ok(edgeThreats.querySelector('[data-exposed="true"]'), "DDoS vector marked exposed");
+    edgeThreats.querySelector('[data-open-scenario="sec-ddos"]').click();
+    eq(App.state.tab, "security", "deep-link jumps to Security tab");
+    ok($("#sec-ddos").open, "DDoS walkthrough expanded after jump");
+    $("#sec-ddos").open = false;
+  });
+
+  T("security", "DDoS funnel, browser sandbox, and hardening blueprint models and widgets work", function () {
+    reset();
+    // Pure model checks
+    var synOn = App.ddosSim({ vector: "syn", attackRps: 500000, shield: true, cdn: true, waf: true, autoscale: false });
+    var synOff = App.ddosSim({ vector: "syn", attackRps: 500000, shield: false, cdn: true, waf: true, autoscale: false });
+    eq(synOn.status, "healthy", "Shield absorbs SYN flood");
+    eq(synOff.status, "saturated", "Without Shield, SYN flood saturates origin");
+
+    var xssOpen = App.browserDefenseSim({ attack: "stored-xss", encode: false, csp: false, cookies: true, csrfToken: true });
+    eq(xssOpen.blocked, false, "HttpOnly alone does not block XSS execution");
+    var xssCsp = App.browserDefenseSim({ attack: "stored-xss", encode: false, csp: true, cookies: true, csrfToken: true });
+    eq(xssCsp.blocked, true, "CSP blocks script execution");
+    eq(xssCsp.blockedAt, "csp", "blocked at CSP gate");
+
+    // Live DOM interactions on Security tab
+    App.switchTab("security");
+    $('[data-ddos-ctl="shield"]', $("#panel-security")).click();
+    eq($('[data-ddos="result"]', $("#panel-security")).getAttribute("data-status"), "saturated", "DDoS widget updates to saturated when Shield unchecked");
+    $('[data-bd-ctl="encode"]', $("#panel-security")).click();
+    $('[data-bd-ctl="csp"]', $("#panel-security")).click();
+    eq($('[data-bd="result"]', $("#panel-security")).getAttribute("data-blocked"), "false", "Browser sandbox shows vulnerable when encoding & CSP off");
+
+    // Hardening blueprint reacts to stack flaws and Apply Hardened Defaults fixes them
+    App.setToggle("waf", false, { silent: true });
+    App.setPick("idp", "roll-your-own-auth", { silent: true });
+    App.emit({ type: "widget" });
+    ok(+$('[data-ha="summary"]', $("#panel-security")).getAttribute("data-fails") >= 2, "hardening audit flags missing WAF + custom auth");
+    $('[data-focus-key="ha-apply"]', $("#panel-security")).click();
+    eq($('[data-ha="summary"]', $("#panel-security")).getAttribute("data-fails"), "0", "Apply hardened defaults clears all baseline exposures");
+  });
+
   window.__runSuite = function (groups) {
     var list = tests.filter(function (t) { return !groups || !groups.length || groups.indexOf(t.group) !== -1; });
     var out = { passed: [], failed: [] };

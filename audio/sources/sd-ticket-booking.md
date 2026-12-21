@@ -54,8 +54,8 @@ Seat inventory needs strong consistency and multi-row transactions, which Aurora
 ### Architecture flow: Book a seat in a flash sale
 1. Fan's browser → Waiting room: Join the sale: you are number 1,204 in line
 2. Waiting room → Booking service: Fans are let in at a rate the system can handle
-3. Booking service → Seat holds: Hold seat A12: SET only if not already held, with a 10-minute expiry
-4. Booking service → Fan's browser: Seat held for 10 minutes
+3. Booking service → Seat holds: Hold seat A12: SET only if not already held, with a 5-minute expiry
+4. Booking service → Fan's browser: Seat held for 5 minutes
 5. Fan's browser → Booking service: Check out, with an idempotency key
 6. Booking service → Seat holds: Is the hold still ours and unexpired?
 7. Booking service → Payment provider: Charge the card while the fan waits, passing the idempotency key

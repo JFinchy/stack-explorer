@@ -147,7 +147,7 @@
       ]),
       section(5, SECTION_TITLES[4], App.renderConfig(n.config)),
       section(6, SECTION_TITLES[5], [statusLine(n.id), h("ul.gotchas", null, n.gotchas.map(function (g) { return h("li", null, g); }))]),
-      section(7, isFe ? (n.tab === "delivery" ? "Ecosystem / tools and standards" : "Ecosystem / browser standard") : "Google Cloud equivalent", [
+      section(7, isFe ? (n.tab === "security" ? "Security standards and cloud controls" : n.tab === "delivery" ? "Ecosystem / tools and standards" : "Ecosystem / browser standard") : "Google Cloud equivalent", [
         h("p", null, h("strong", null, std.name)),
         h("p", null, std.note)
       ])

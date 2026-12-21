@@ -53,7 +53,7 @@ const SE = sandbox.SE;
 if (!C || !SE) { console.log("FATAL: CATALOG or SE missing"); process.exit(1); }
 
 // ---------- helpers ----------
-const TABS = ["infra", "system-design", "frontend", "delivery"];
+const TABS = ["infra", "system-design", "frontend", "delivery", "security"];
 const KINDS = ["component", "wall", "pattern"];
 const EGRESS = ["pass", "skip", "evaluate", "auto"];
 const SEG_KINDS = ["dns", "request", "token", "event", "connection", "dead", "build", "render"];
@@ -181,7 +181,7 @@ for (const [id, n] of Object.entries(C.nodes)) {
     else ok(n.config.value && typeof n.config.value === "object", `${w}: ${n.config.format} config value must be an object`);
   }
   ok(arr(n.gotchas) && n.gotchas.length >= 2 && n.gotchas.length <= 6 && n.gotchas.every(str), `${w}: gotchas needs 2-6 strings`);
-  if (n.tab === "frontend" || n.tab === "delivery") ok(n.standard && str(n.standard.name) && str(n.standard.note), `${w}: ${n.tab} nodes need standard {name, note}`);
+  if (n.tab === "frontend" || n.tab === "delivery" || n.tab === "security") ok(n.standard && str(n.standard.name) && str(n.standard.note), `${w}: ${n.tab} nodes need standard {name, note}`);
   else ok(n.gcp && str(n.gcp.name) && str(n.gcp.note), `${w}: needs gcp {name, note}`);
   if (n.pathNote !== undefined) ok(n.inPath === false, `${w}: pathNote requires inPath: false`);
   if (n.inPath !== undefined) ok(typeof n.inPath === "boolean", `${w}: inPath must be boolean`);
@@ -603,14 +603,11 @@ if (C.flows["fe-human"] && !missingContent) {
   } catch (e) { ok(false, `engine fork plan threw: ${e.message}`); }
 }
 
-// ---------- system design diagrams ----------
+// ---------- system design & security diagrams ----------
 const SD_ROLES = ["input", "backend", "store", "external", "focal", "optional"];
 const SD_ZONE_KINDS = ["default", "security", "tx"];
 const SD_STEP_KINDS = ["default", "link", "accent", "async"];
-for (const qid of Object.keys(C.questions)) ok(C.diagrams && C.diagrams[qid], `question ${qid}: needs an architecture diagram (sd-diagrams.js)`);
-for (const [qid, d] of Object.entries(C.diagrams || {})) {
-  const w = `diagram ${qid}`;
-  if (!ok(C.questions[qid], `${w}: no such question`)) continue;
+function validateStepDiagram(w, d) {
   ok(str(d.summary), `${w}: needs summary for accessible <desc>`);
   ok(arr(d.nodes) && d.nodes.length >= 3 && d.nodes.length <= 9, `${w}: needs 3-9 nodes`);
   ok(arr(d.zones) && d.zones.length >= 1 && d.zones.length <= 3, `${w}: needs 1-3 flat zones`);
@@ -653,11 +650,86 @@ for (const [qid, d] of Object.entries(C.diagrams || {})) {
     }
   }
   for (const id of ids) ok(used.has(id), `${w}: node "${id}" is not used by any step`);
-  // geometry: orthogonal routing, fanned ports, clear labels and zero box crossings (SE.diagramLayout)
   for (const f of d.flows || []) {
     try { const L = SE.diagramLayout(d, f); ok(L.problems.length === 0, `${w}/${f.id}: layout ${L.problems.join("; ")}`); }
     catch (e) { ok(false, `${w}/${f.id}: layout threw ${e.message}`); }
   }
+}
+for (const qid of Object.keys(C.questions)) ok(C.diagrams && C.diagrams[qid], `question ${qid}: needs an architecture diagram (sd-diagrams.js)`);
+for (const [qid, d] of Object.entries(C.diagrams || {})) {
+  const w = `diagram ${qid}`;
+  if (!ok(C.questions[qid], `${w}: no such question`)) continue;
+  validateStepDiagram(w, d);
+}
+
+// ---------- security scenarios, diagrams, layer attacks & hardening ----------
+const SEC_TIERS = ["baseline", "defense-in-depth", "zero-trust"];
+const SEC_LADDER = ["Baseline", "Defense in depth", "Zero trust"];
+ok(Object.keys(C.securityScenarios || {}).length >= 8, "security: at least 8 security scenarios needed");
+for (const [sid, s] of Object.entries(C.securityScenarios || {})) {
+  const w = `security scenario ${sid}`;
+  ok(s.id === sid && sid.startsWith("sec-"), `${w}: id must match key and start with sec-`);
+  ok(str(s.title) && str(s.surface) && str(s.prompt), `${w}: needs title, surface and prompt`);
+  ok(s.mechanism && str(s.mechanism.entry) && arr(s.mechanism.steps) && s.mechanism.steps.length >= 3 && s.mechanism.steps.every(str) && str(s.mechanism.goal), `${w}: mechanism incomplete`);
+  ok(s.impact && arr(s.impact.blastRadius) && s.impact.blastRadius.length >= 2 && arr(s.impact.signals) && s.impact.signals.length >= 2, `${w}: impact incomplete`);
+  if (ok(s.stack && s.stack.picks && typeof s.stack.picks === "object", `${w}: stack.picks missing`)) {
+    for (const [pk, pv] of Object.entries(s.stack.picks)) {
+      if (ok(C.pickers[pk], `${w}: stack key "${pk}" is not a picker`)) {
+        ok(C.pickers[pk].tab === "infra", `${w}: stack picker "${pk}" is not an Infrastructure picker`);
+        ok(C.pickers[pk].options.includes(pv), `${w}: stack value "${pv}" is not an option of "${pk}"`);
+      }
+    }
+    for (const t of [...(s.stack.on || []), ...(s.stack.off || [])]) ok(C.toggles[t], `${w}: stack toggle "${t}" unknown`);
+    ok(str(s.stack.why), `${w}: stack.why missing`);
+    const st = SE.defaultStack(C);
+    Object.assign(st.picks, s.stack.picks);
+    for (const t of s.stack.on || []) st.toggles[t] = true;
+    for (const t of s.stack.off || []) st.toggles[t] = false;
+    const warns = C.rules.filter((r) => r.level === "warn" && (r.tab === "infra" || r.tab === "system-design") && SE.matches(C, r.when, st)).map((r) => r.id);
+    ok(warns.length === 0, `${w}: hardened stack triggers warn rules: ${warns.join(", ")}`);
+  }
+  if (ok(arr(s.defenses) && s.defenses.length >= 3 && s.defenses.length <= 6, `${w}: needs 3-6 defenses`)) {
+    for (const df of s.defenses) { nodeExists(df.id, `${w} defenses`); ok(str(df.why), `${w}: defense ${df.id} needs why`); }
+  }
+  ok(arr(s.tradeoffs) && s.tradeoffs.length >= 2 && s.tradeoffs.length <= 4 && s.tradeoffs.every((t) => ["a", "b", "pickA", "pickB"].every((k) => str(t[k]))), `${w}: needs 2-4 tradeoffs`);
+  ok(arr(s.bypasses) && s.bypasses.length >= 2 && s.bypasses.every((b) => str(b.title) && str(b.detail) && str(b.mitigation)), `${w}: needs 2+ bypasses`);
+  ok(arr(s.ladder) && s.ladder.length === 3 && SEC_LADDER.every((t, i) => s.ladder[i] && s.ladder[i].tier === t && arr(s.ladder[i].changes) && s.ladder[i].changes.length >= 2), `${w}: ladder needs Baseline, Defense in depth, Zero trust`);
+  ok(C.securityDiagrams && C.securityDiagrams[sid], `${w}: needs a diagram in sec-diagrams.js`);
+}
+for (const [sid, d] of Object.entries(C.securityDiagrams || {})) {
+  const w = `security diagram ${sid}`;
+  if (!ok(C.securityScenarios && C.securityScenarios[sid], `${w}: no such security scenario`)) continue;
+  ok(arr(d.flows) && d.flows.length >= 2, `${w}: needs attack and defended flows`);
+  validateStepDiagram(w, d);
+}
+const seenAttacks = new Set();
+for (const [lid, list] of Object.entries(C.layerAttacks || {})) {
+  ok(layerIds.has(lid), `layerAttacks: unknown layer "${lid}"`);
+  ok(arr(list) && list.length >= 1, `layerAttacks ${lid}: needs non-empty array`);
+  for (const a of list || []) {
+    const w = `layerAttack ${lid}/${a.id}`;
+    ok(str(a.id) && !seenAttacks.has(a.id), `${w}: missing or duplicate id`); seenAttacks.add(a.id);
+    ok(str(a.name) && str(a.surface) && str(a.how) && str(a.prevent), `${w}: needs name, surface, how, prevent`);
+    ok(arr(a.defenses) && a.defenses.length >= 1, `${w}: needs defenses[]`);
+    for (const id of a.defenses || []) nodeExists(id, w);
+    if (a.exposedWhen !== undefined) [].concat(a.exposedWhen).forEach((c) => checkCond(c, `${w} exposedWhen`));
+    if (a.scenario !== undefined) ok(C.securityScenarios && C.securityScenarios[a.scenario], `${w}: unknown scenario "${a.scenario}"`);
+  }
+}
+if (ok(arr(C.hardening) && C.hardening.length >= 18, "hardening: C.hardening (18+) needed")) {
+  const seenH = new Set();
+  for (const r of C.hardening) {
+    const w = `hardening ${r.id}`;
+    ok(str(r.id) && !seenH.has(r.id), `${w}: missing or duplicate id`); seenH.add(r.id);
+    ok(str(r.layer) && SEC_TIERS.includes(r.tier) && str(r.label) && str(r.why), `${w}: needs layer, tier, label, why`);
+    ok(arr(r.nodes) && r.nodes.length >= 1, `${w}: needs nodes[]`);
+    for (const n of r.nodes || []) nodeExists(n, w);
+    for (const k of ["pass", "fail"]) if (r[k] !== undefined) [].concat(r[k]).forEach((c) => checkCond(c, `${w} ${k}`));
+    if (r.when !== undefined) checkCond(r.when, `${w} when`);
+  }
+  const st = SE.defaultStack(C);
+  const badH = C.hardening.filter((r) => r.tier === "baseline" && SE.matches(C, r.when, st) && r.fail && [].concat(r.fail).some((c) => SE.matches(C, c, st))).map((r) => r.id);
+  ok(badH.length === 0, `hardening: default stack fails baseline items ${badH.join(", ")}`);
 }
 
 // ---------- delivery widget data and scenarios ----------
@@ -725,7 +797,9 @@ if (C.flows.delivery) {
     ...layersArr.filter((l) => l.tab === "infra" && l.id !== "realtime").map((l) => "infra-" + l.id),
     ...layersArr.filter((l) => l.tab === "frontend" || l.tab === "delivery").map((l) => l.id),
     ...layersArr.filter((l) => l.tab === "system-design").map((l) => "sd-" + l.id),
-    ...Object.keys(C.questions).map((q) => "sd-" + q.replace(/^q-/, ""))]);
+    ...layersArr.filter((l) => l.tab === "security").map((l) => "sec-" + l.id),
+    ...Object.keys(C.questions).map((q) => "sd-" + q.replace(/^q-/, "")),
+    ...Object.keys(C.securityScenarios || {}).map((s) => "sec-" + s.replace(/^sec-/, ""))]);
   const dir = path.join(ROOT, "audio", "sources");
   const have = new Set(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "INDEX.md").map((f) => f.slice(0, -3)) : []);
   for (const id of want) ok(have.has(id), `audio: no source pack audio/sources/${id}.md (run node tools/audio-sources.mjs)`);

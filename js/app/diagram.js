@@ -244,6 +244,8 @@
       App.announce("Switched to the Infrastructure tab: " + ((C.layers.filter(function (l) { return l.id === layer.jump.layer; })[0] || {}).title || "") + ".");
     } }, "↗ " + layer.jump.label));
     (layer.widgets || []).forEach(function (wid) { controls.push(self.widget(wid)); });
+    var threats = self.bandThreats(layer);
+    if (threats) controls.push(threats);
     if (App.state.cloud === "gcp" && this.tab !== "frontend") {
       var ids = Object.keys(SE.placedNodes(C, stack, this.tab)).filter(function (id) { return C.nodes[id].layer === layer.id; });
       if (ids.length) controls.push(h("div.panel.gcp-notes", null, h("h3", null, "On Google Cloud"),
@@ -258,6 +260,44 @@
         h("p", null, layer.blurb)),
       h("div.band-diagram", null, extraTop, rows),
       h("div.band-controls", null, controls));
+  };
+
+  View.prototype.bandThreats = function (layer) {
+    var list = (C.layerAttacks && C.layerAttacks[layer.id]) || [];
+    if (!list.length) return null;
+    var stack = App.state.stack, ws = App.state.widget;
+    function isExposed(a) {
+      if (!a.exposedWhen) return false;
+      return [].concat(a.exposedWhen).some(function (cond) { return SE.matches(C, cond, stack); });
+    }
+    var exposedCount = list.filter(isExposed).length;
+    var open = !!ws["open:threats:" + layer.id];
+    var det = h("details.widget.band-threats", { "data-threats": layer.id, open: open ? true : null },
+      h("summary", { "data-focus-key": "threats:" + layer.id },
+        h("span", { "aria-hidden": "true" }, "🛡️ "),
+        "Attack vectors at this layer (" + list.length + ")",
+        exposedCount ? h("span.threat-exp-badge", null, "· " + exposedCount + " exposed in your stack") : null),
+      h("div.widget-body", null,
+        h("div.threat-list", null, list.map(function (a) {
+          var exp = isExposed(a);
+          return h("article.threat-item" + (exp ? ".exposed" : ""), { "data-threat": a.id, "data-exposed": exp ? "true" : "false" },
+            h("div.threat-head", null,
+              h("strong", null, a.name),
+              h("span.threat-surface", null, a.surface),
+              exp ? h("span.threat-exp-pill", null, "Exposed in current stack") : null),
+            h("p.threat-row", null, h("strong", null, "How attackers try it: "), a.how),
+            h("p.threat-row", null, h("strong", null, "How we prevent it: "), a.prevent),
+            h("div.threat-actions", null,
+              (a.defenses || []).map(function (id) {
+                var n = C.nodes[id];
+                if (!n) return null;
+                return h("button.btn.small", { type: "button", "data-node-link": id, onclick: function (e) { App.Modal.open(id, { opener: e.currentTarget, layer: n.layer }); } },
+                  (n.icon ? n.icon + " " : "") + App.nodeName(id));
+              }),
+              a.scenario && App.openSecurityScenario ? h("button.btn.small.primary", { type: "button", "data-open-scenario": a.scenario, onclick: function () { App.openSecurityScenario(a.scenario); } }, "Walk through in Security →") : null));
+        }))));
+    det.addEventListener("toggle", function () { ws["open:threats:" + layer.id] = det.open; });
+    return det;
   };
 
   View.prototype.widget = function (wid) {
