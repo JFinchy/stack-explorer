@@ -763,9 +763,10 @@
   T("sd-diagram", "Listen buttons exist for every tab, band and question", function () {
     reset();
     var ids = {};
-    ["infra", "system-design", "frontend", "delivery"].forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
-    eq(Object.keys(ids).length, 47, "47 distinct audio ids (the Kubernetes band, the 48th, shows only with EKS)");
+    ["infra", "system-design", "frontend", "delivery", "security"].forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
+    eq(Object.keys(ids).length, 57, "57 distinct audio ids (the Kubernetes band shows only with EKS; Security adds tab + blocks + 8 scenarios)");
     ok(ids["tab-delivery"] && ids["infra-clients"] && ids["infra-private-access"] && ids["fe-connection"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
+    ok(ids["tab-security"] && ids["sec-sec-blocks"] && ids["sec-xss"] && ids["sec-ssrf-imds"] && ids["sec-supply-chain"], "security ids present");
     ok(!ids["infra-realtime"], "real-time shares the Clients audio");
   });
 
@@ -1060,9 +1061,16 @@
     ok(/Step 2 of/.test($(".sd-step-count", diag).textContent), "Next steps Attack flow");
     $('[data-focus-key="sdiag-flow:sec-ddos:defended"]', diag).click();
     ok(/Step 1 of 6/.test($(".sd-step-count", diag).textContent), "switching to Defended flow resets step");
-    // Surface filter narrows then restores
+    // Surface filters show exactly the mapped walkthroughs, then restore
+    function cardIds() { return $$("#panel-security .sec-card").map(function (c) { return c.id; }).join(","); }
     $('#panel-security [data-focus-key="sec-filter:frontend"]').click();
-    eq($$("#panel-security .sec-card").length, 2, "frontend filter shows XSS and CSRF");
+    eq(cardIds(), "sec-xss,sec-csrf-session", "frontend filter shows XSS and CSRF");
+    $('#panel-security [data-focus-key="sec-filter:edge"]').click();
+    eq(cardIds(), "sec-ddos", "edge filter shows DDoS only");
+    $('#panel-security [data-focus-key="sec-filter:auth-api"]').click();
+    eq(cardIds(), "sec-injection,sec-auth-jwt,sec-bola-idor", "auth & API filter shows injection, auth/JWT and BOLA");
+    $('#panel-security [data-focus-key="sec-filter:cloud-delivery"]').click();
+    eq(cardIds(), "sec-ssrf-imds,sec-supply-chain", "cloud & delivery filter shows SSRF and supply chain");
     $('#panel-security [data-focus-key="sec-filter:all"]').click();
     eq($$("#panel-security .sec-card").length, 8, "all filter restores 8 cards");
     // Load hardened stack switches to Infrastructure
@@ -1070,28 +1078,93 @@
     eq(App.state.tab, "infra", "switched to Infrastructure tab");
     eq(App.state.stack.picks.compute, "eks", "SSRF hardened stack selects EKS");
     eq(App.state.stack.picks.mesh, "mesh-istio-ambient", "SSRF hardened stack selects Istio Ambient");
+    eq(App.state.stack.picks["tls-mode"], "tls-end-to-end", "SSRF hardened stack selects end-to-end TLS");
+    eq(App.state.stack.toggles.cloudfront, true, "SSRF hardened stack turns CloudFront on");
+    eq(App.state.stack.toggles.waf, true, "SSRF hardened stack turns WAF on");
     ddosCard.open = false;
+  });
+
+  T("security", "diagram Play/Stop, tab switch, closed card and motion-off behave like System Design diagrams", function () {
+    reset();
+    App.switchTab("security");
+    var card = $("#sec-ddos");
+    card.open = true;
+    var d = $('[data-diagram="sec-ddos"]', card), next = $('[data-focus-key="sdiag-next:sec-ddos"]', d);
+    next.focus();
+    for (var i = 0; i < 10; i++) { next = $('[data-focus-key="sdiag-next:sec-ddos"]', d); if (!next.disabled) next.click(); }
+    ok(/Step 4 of 4/.test($(".sd-step-count", d).textContent), "reached the last Attack step");
+    eq(document.activeElement.getAttribute("data-focus-key"), "sdiag-prev:sec-ddos", "focus moved to Previous when Next became disabled");
+    var play = $('[data-focus-key="sdiag-play:sec-ddos"]', d);
+    play.focus(); play.click();
+    eq(play.getAttribute("aria-pressed"), "true", "Play pressed");
+    ok(/Stop/.test(play.textContent), "Play became Stop");
+    return wait(150).then(function () {
+      ok(/Step 1 of 4/.test(announced()), "playing announces each step: " + announced());
+      eq(document.activeElement, play, "focus stays on Stop while playing");
+      // Closing the card mid-play stops playback (announcements must not continue unseen)
+      card.open = false;
+      return wait(2350);
+    }).then(function () {
+      play = $('[data-focus-key="sdiag-play:sec-ddos"]', d);
+      ok(/Play all/.test(play.textContent) && play.getAttribute("aria-pressed") === "false", "closing the card stops playback");
+      ok(/Step 1 of 4/.test(announced()), "no further step announced after close: " + announced());
+      card.open = true;
+      play.click();
+      return wait(150);
+    }).then(function () {
+      App.switchTab("infra");
+      play = $('[data-focus-key="sdiag-play:sec-ddos"]', d);
+      eq(play.getAttribute("aria-pressed"), "false", "switching tabs stops playback");
+      App.switchTab("security");
+      if (App.state.motion) $("#motion-toggle").click();
+      return wait(150);
+    }).then(function () {
+      ok(!$('#panel-security [data-focus-key="sdiag-play:sec-ddos"]'), "no Play button with motion off");
+      ok($('#panel-security [data-focus-key="sdiag-next:sec-ddos"]'), "stepping still available");
+      $("#motion-toggle").click(); $("#sec-ddos").open = false;
+    });
   });
 
   T("security", "per-layer attack vectors show across tabs, react to WAF toggle, and deep-link to Security walkthrough", function () {
     reset();
-    ok($$("#panel-infra .band-threats").length >= 9, "Infrastructure bands have threat drawers");
+    eq($$("#panel-infra .band-threats").length, 10, "Infrastructure bands have threat drawers (Kubernetes band shows only with EKS)");
     App.switchTab("frontend");
-    ok($$("#panel-frontend .band-threats").length >= 5, "Frontend bands have threat drawers");
+    eq($$("#panel-frontend .band-threats").length, 7, "Frontend bands have threat drawers");
     App.switchTab("delivery");
-    ok($$("#panel-delivery .band-threats").length >= 5, "Delivery bands have threat drawers");
+    eq($$("#panel-delivery .band-threats").length, 6, "Delivery bands have threat drawers");
     App.switchTab("infra");
     var edgeThreats = $('#panel-infra [data-threats="edge"]');
     ok(!$(".threat-exp-badge", edgeThreats), "default stack has no edge exposure badge");
     App.setToggle("waf", false, { silent: true });
     edgeThreats = $('#panel-infra [data-threats="edge"]');
-    ok($(".threat-exp-badge", edgeThreats), "turning WAF off surfaces edge exposure badge");
+    eq($(".threat-exp-badge", edgeThreats).textContent, "· 1 exposed in your stack", "turning WAF off surfaces exactly the DDoS exposure badge");
     edgeThreats.open = true;
     ok(edgeThreats.querySelector('[data-exposed="true"]'), "DDoS vector marked exposed");
     edgeThreats.querySelector('[data-open-scenario="sec-ddos"]').click();
     eq(App.state.tab, "security", "deep-link jumps to Security tab");
     ok($("#sec-ddos").open, "DDoS walkthrough expanded after jump");
+    eq(document.activeElement, $("#sec-ddos > summary"), "deep-link focuses the walkthrough summary");
     $("#sec-ddos").open = false;
+    // Frontend drawer deep-links too
+    App.switchTab("frontend");
+    var feEdge = $('#panel-frontend [data-threats="fe-edge"]');
+    feEdge.open = true;
+    ok($('[data-open-scenario="sec-xss"]', feEdge), "frontend edge drawer links the XSS walkthrough");
+    $('[data-open-scenario="sec-xss"]', feEdge).click();
+    eq(App.state.tab, "security", "frontend deep-link jumps to Security tab");
+    ok($("#sec-xss").open, "XSS walkthrough expanded after jump");
+    eq(document.activeElement, $("#sec-xss > summary"), "frontend deep-link focuses the walkthrough summary");
+    $("#sec-xss").open = false;
+    // Delivery drawer deep-links too
+    App.switchTab("delivery");
+    var dlCi = $('#panel-delivery [data-threats="dl-ci"]');
+    dlCi.open = true;
+    ok($('[data-open-scenario="sec-supply-chain"]', dlCi), "delivery CI drawer links the supply-chain walkthrough");
+    $('[data-open-scenario="sec-supply-chain"]', dlCi).click();
+    eq(App.state.tab, "security", "delivery deep-link jumps to Security tab");
+    ok($("#sec-supply-chain").open, "supply-chain walkthrough expanded after jump");
+    eq(document.activeElement, $("#sec-supply-chain > summary"), "delivery deep-link focuses the walkthrough summary");
+    $("#sec-supply-chain").open = false;
   });
 
   T("security", "DDoS funnel, browser sandbox, and hardening blueprint models and widgets work", function () {
@@ -1104,25 +1177,53 @@
 
     var xssOpen = App.browserDefenseSim({ attack: "stored-xss", encode: false, csp: false, cookies: true, csrfToken: true });
     eq(xssOpen.blocked, false, "HttpOnly alone does not block XSS execution");
+    eq(xssOpen.gates.filter(function (g) { return g.id === "cookie"; })[0].state, "contain", "HttpOnly is containment, not a terminal block");
+    ok(/Containment only/.test(xssOpen.outcome), "containment outcome text");
     var xssCsp = App.browserDefenseSim({ attack: "stored-xss", encode: false, csp: true, cookies: true, csrfToken: true });
     eq(xssCsp.blocked, true, "CSP blocks script execution");
     eq(xssCsp.blockedAt, "csp", "blocked at CSP gate");
+    eq(App.browserDefenseSim({ attack: "dom-xss", encode: true, csp: false, cookies: false, csrfToken: false }).blockedAt, "parser", "encoding blocks DOM XSS at the parser gate");
+    eq(App.browserDefenseSim({ attack: "csrf", cookies: true, csrfToken: false }).blockedAt, "cookie", "SameSite alone blocks CSRF at the cookie gate");
+    eq(App.browserDefenseSim({ attack: "csrf", cookies: false, csrfToken: true }).blockedAt, "server", "CSRF token blocks CSRF at the server gate");
+    eq(App.browserDefenseSim({ attack: "clickjack", csp: true, cookies: false }).blockedAt, "csp", "frame-ancestors blocks clickjacking at the CSP gate");
+    eq(App.browserDefenseSim({ attack: "clickjack", csp: false, cookies: true }).blocked, false, "SameSite alone does not stop clickjacking");
+    var httpOn = App.ddosSim({ vector: "http-get", attackRps: 200000, shield: true, cdn: true, waf: true, autoscale: false });
+    eq(httpOn.status, "healthy", "CDN+WAF absorb an HTTP GET flood");
+    eq(App.ddosSim({ vector: "http-get", attackRps: 200000, shield: true, cdn: true, waf: false, autoscale: false }).status, "saturated", "without WAF the HTTP GET flood reaches origin");
+    eq(App.ddosSim({ vector: "udp", attackRps: 500000, shield: true, cdn: true, waf: true, autoscale: false }).status, "healthy", "Shield absorbs a UDP flood");
+    var nearFull = App.ddosSim({ vector: "syn", attackRps: 250000, shield: true, cdn: true, waf: true, autoscale: false });
+    ok(/99\.5% of attack traffic/.test(nearFull.summary) && !/100% of attack traffic/.test(nearFull.summary), "summary does not claim 100% dropped while 1K/s reaches origin: " + nearFull.summary);
 
     // Live DOM interactions on Security tab
     App.switchTab("security");
+    var slider = $("#ddos-rps", $("#panel-security"));
+    eq(slider.value, slider.getAttribute("value"), "DDoS slider thumb aligns with the model value");
     $('[data-ddos-ctl="shield"]', $("#panel-security")).click();
     eq($('[data-ddos="result"]', $("#panel-security")).getAttribute("data-status"), "saturated", "DDoS widget updates to saturated when Shield unchecked");
     $('[data-bd-ctl="encode"]', $("#panel-security")).click();
     $('[data-bd-ctl="csp"]', $("#panel-security")).click();
     eq($('[data-bd="result"]', $("#panel-security")).getAttribute("data-blocked"), "false", "Browser sandbox shows vulnerable when encoding & CSP off");
+    // Only the controls that affect the selected attack are offered
+    $('[data-focus-key="bd-atk:csrf"]', $("#panel-security")).click();
+    ok(!$('[data-bd-ctl="encode"]', $("#panel-security")) && !$('[data-bd-ctl="csp"]', $("#panel-security")), "CSRF sandbox hides encoding/CSP toggles that cannot affect it");
+    ok($('[data-bd-ctl="csrfToken"]', $("#panel-security")) && $('[data-bd-ctl="cookies"]', $("#panel-security")), "CSRF sandbox offers cookie and token toggles");
 
     // Hardening blueprint reacts to stack flaws and Apply Hardened Defaults fixes them
     App.setToggle("waf", false, { silent: true });
     App.setPick("idp", "roll-your-own-auth", { silent: true });
     App.emit({ type: "widget" });
     ok(+$('[data-ha="summary"]', $("#panel-security")).getAttribute("data-fails") >= 2, "hardening audit flags missing WAF + custom auth");
+    eq($('[data-ha-item="h-edge-waf"]', $("#panel-security")).getAttribute("data-status"), "fail", "WAF item exposed with WAF off");
+    eq($('[data-ha-item="h-auth-idp"]', $("#panel-security")).getAttribute("data-status"), "fail", "IdP item exposed with roll-your-own auth");
     $('[data-focus-key="ha-apply"]', $("#panel-security")).click();
-    eq($('[data-ha="summary"]', $("#panel-security")).getAttribute("data-fails"), "0", "Apply hardened defaults clears all baseline exposures");
+    eq($('[data-ha="summary"]', $("#panel-security")).getAttribute("data-fails"), "0", "Apply hardened defaults clears modelled baseline failures (manual items remain)");
+    eq($('[data-ha-item="h-edge-waf"]', $("#panel-security")).getAttribute("data-status"), "pass", "WAF item passes after defaults");
+    eq($('[data-ha-item="h-auth-idp"]', $("#panel-security")).getAttribute("data-status"), "pass", "IdP item passes after defaults");
+    // Zero-trust tier: the EKS+mesh pass-only items report missing on this ECS stack
+    // (end-to-end TLS alone must not satisfy the NetworkPolicy item)
+    $('[data-focus-key="ha-tier:zero-trust"]', $("#panel-security")).click();
+    eq($('[data-ha="summary"]', $("#panel-security")).getAttribute("data-fails"), "2", "zero-trust EKS/mesh items fail on the ECS stack until EKS+mesh are picked");
+    eq($('[data-ha-item="h-net-zero-trust"]', $("#panel-security")).getAttribute("data-status"), "fail", "NetworkPolicy zero-trust item needs EKS and a mesh, not TLS alone");
   });
 
   window.__runSuite = function (groups) {

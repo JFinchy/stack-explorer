@@ -766,6 +766,8 @@ html { scroll-padding-top: calc(var(--sticky-h, 170px) + 12px); }
 /* ---------- Layer attack vectors & Security tab ---------- */
 .band-threats { border-color: rgba(240, 138, 89, .35); margin-top: 4px; }
 .band-threats > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.band-threats > summary::before { content: "▸\00a0"; }
+.band-threats[open] > summary::before { content: "▾\00a0"; }
 .threat-exp-badge { font-size: 12px; font-weight: 600; color: #f08a59; }
 .threat-list { display: grid; gap: 8px; }
 .threat-item { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg2); display: grid; gap: 4px; }
@@ -779,7 +781,7 @@ html { scroll-padding-top: calc(var(--sticky-h, 170px) + 12px); }
 
 .sec-head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 10px; }
 .sec-filter { flex-wrap: wrap; }
-.sec-widgets { grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); }
+.sec-widgets { grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr)); }
 .sec-wide { grid-column: 1 / -1; }
 .sec-card > summary h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .sec-surface { font: 500 11px var(--mono); color: var(--accent); border: 1px solid var(--line2); border-radius: 999px; padding: 1px 8px; margin-left: auto; }

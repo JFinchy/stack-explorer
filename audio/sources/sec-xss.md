@@ -34,6 +34,7 @@ Signals & HTTP codes:
 - Real-time pattern: Short polling
 - Identity provider: Amazon Cognito
 - Load balancer / API entry: Application Load Balancer
+- Where TLS ends: TLS all the way to the app
 - Middle layer: Backend for Frontend (BFF)
 - Compute: ECS on Fargate
 - Architecture style: Monolith
@@ -43,8 +44,10 @@ Signals & HTTP codes:
 - Database: Aurora / RDS for PostgreSQL
 - Connection pooling: Amazon RDS Proxy
 - High availability: Multi-AZ (active-passive)
+- CloudFront: on
+- WAF: on
 
-Keeping tokens out of browser JavaScript via a BFF and HttpOnly cookies removes the highest-value target, while strict edge security headers (CSP) and framework auto-escaping stop injected scripts from parsing or exfiltrating.
+Keeping tokens out of browser JavaScript via a BFF and HttpOnly cookies removes the highest-value target, while strict edge security headers (CSP) and framework auto-escaping stop injected scripts from executing or exfiltrating data.
 
 ### Flow: Attack path (unprotected)
 1. Malicious payload → BFF / App SSR: Attacker saves an unescaped script string into a comment or profile bio
@@ -55,17 +58,17 @@ Keeping tokens out of browser JavaScript via a BFF and HttpOnly cookies removes 
 ### Flow: Defended path (hardened)
 1. Malicious payload → Edge headers: Untrusted input passes through edge WAF and server validation
 2. Edge headers → BFF / App SSR: Backend stores raw data safely and renders templates using contextual encoding
-3. BFF / App SSR → Edge headers: Edge middleware attaches a fresh strict nonce CSP and HttpOnly Set-Cookie headers
+3. BFF / App SSR → Edge headers: SSR stamps a fresh per-response nonce into the HTML it emits; the edge serves the strict CSP header, so injected markup has no valid nonce
 4. Edge headers → HTML / DOM sink: Browser treats comment characters strictly as text nodes via textContent / auto-escaping
 5. HTML / DOM sink → CSP + Headers: Even if a sink slips, strict script-src nonce refuses injected script execution and logs a report
-6. CSP + Headers → HttpOnly cookie: HttpOnly cookies stay unreadable from JavaScript and tokens never leave the BFF
+6. BFF / App SSR → HttpOnly cookie: BFF issues HttpOnly cookies so JavaScript cannot read or exfiltrate session tokens
 
 ### Defenses used
 - **Content Security Policy (CSP):** Stops inline scripts and unknown external script URLs from executing even if an injection bug slips into the HTML.
 - **Security headers and CORS:** Delivers Content-Security-Policy and X-Content-Type-Options: nosniff consistently from the edge.
 - **Session cookies:** Marks session cookies HttpOnly so injected JavaScript cannot read or exfiltrate session identifiers.
 - **Backend for Frontend (BFF):** Keeps OAuth access and refresh tokens server-side rather than storing them in web Storage.
-- **WAF and rate limiter:** Provides a coarse outer filter blocking common automated XSS probing payloads.
+- **AWS WAF:** Provides a coarse outer filter blocking common automated XSS probing payloads.
 
 ### Defense trade-offs
 - **Strict nonce-based CSP vs Static CDN HTML caching.** Pick Strict nonce-based CSP: When SSR or edge middleware can stamp a fresh cryptographic nonce per response. Pick Static CDN HTML caching: When serving purely static SPA HTML: use hash-based CSP or strict 'self' bundles with zero inline script.

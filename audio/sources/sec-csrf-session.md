@@ -33,6 +33,7 @@ Signals & HTTP codes:
 - Real-time pattern: Short polling
 - Identity provider: Amazon Cognito
 - Load balancer / API entry: Application Load Balancer
+- Where TLS ends: TLS all the way to the app
 - Middle layer: Backend for Frontend (BFF)
 - Compute: ECS on Fargate
 - Architecture style: Monolith
@@ -42,6 +43,8 @@ Signals & HTTP codes:
 - Database: Aurora / RDS for PostgreSQL
 - Connection pooling: Amazon RDS Proxy
 - High availability: Multi-AZ (active-passive)
+- CloudFront: on
+- WAF: on
 
 The BFF holds upstream tokens securely while issuing HttpOnly, Secure, SameSite=Lax cookies to the browser, verifying Origin/Fetch-Metadata and CSRF tokens before forwarding state-changing calls.
 
@@ -49,14 +52,14 @@ The BFF holds upstream tokens securely while issuing HttpOnly, Secure, SameSite=
 1. Rogue website → Victim browser: Rogue page secretly submits a cross-origin POST form while the victim stays signed in
 2. Victim browser → BFF boundary: Without SameSite=Lax/Strict, the browser attaches the victim's session cookie automatically
 3. BFF boundary → Mutation API: Server skips Origin and CSRF-token verification, accepting the forged mutation
-4. Mutation API → CORS allowlist: Permissive CORS reflection even exposes the private response back to attacker JavaScript
+4. Mutation API → Rogue website: If CORS reflects any Origin with credentials, the rogue page's JavaScript can also read the private response — but the mutation already executed
 
 ### Flow: Defended path (hardened)
 1. Rogue website → Victim browser: Rogue site triggers a cross-site POST toward app.example.com
 2. Victim browser → BFF boundary: SameSite=Lax blocks the browser from attaching the __Host- session cookie on cross-site POSTs
 3. BFF boundary → CSRF + Origin: BFF also sees Sec-Fetch-Site: cross-site and a missing X-CSRF-Token header
 4. CSRF + Origin → Rogue website: Request stops at the BFF with 403 Forbidden; the API mutation never executes
-5. Victim browser → CORS allowlist: Strict exact-origin CORS blocks cross-origin reads for unapproved domains
+5. Victim browser → CORS allowlist: Strict exact-origin CORS: the browser hides the response from the rogue origin (CORS controls reading, and SameSite plus the token check above already stopped the mutation)
 6. BFF boundary → Mutation API: Only genuine same-origin requests with valid session + token reach backend services
 
 ### Defenses used

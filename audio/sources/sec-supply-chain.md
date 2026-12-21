@@ -34,6 +34,7 @@ Signals & HTTP codes:
 - Real-time pattern: Short polling
 - Identity provider: Amazon Cognito
 - Load balancer / API entry: Application Load Balancer
+- Where TLS ends: TLS all the way to the app
 - Middle layer: Backend for Frontend (BFF)
 - Compute: Amazon EKS (Kubernetes)
 - Architecture style: Microservices
@@ -45,6 +46,8 @@ Signals & HTTP codes:
 - High availability: Multi-AZ (active-passive)
 - Node provisioning: Karpenter
 - Service mesh: Istio ambient mode
+- CloudFront: on
+- WAF: on
 
 Pairing CI OIDC short-lived roles, pull-request secret/SAST checks, cryptographic image signing, and Kubernetes admission enforcement guarantees only reviewed, signed artifacts built by main can run on EKS.
 

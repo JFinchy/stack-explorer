@@ -11,8 +11,10 @@ Each content file calls `CATALOG.addNodes({...})` (or `addQuestions`) and nothin
 js/catalog/core.js               bootstrap: window.CATALOG + add* helpers
 js/catalog/structure-infra.js    layers, pickers, toggles, widgets, flows, rules (infra + system design)
 js/catalog/structure-frontend.js same for the Frontend tab (Phase 5)
+js/catalog/structure-delivery.js same for the Delivery tab, plus readiness stages/items live in structure-readiness.js
+js/catalog/structure-security.js same for the Security tab (sec-blocks layer, security widgets, hardening items)
 js/catalog/examples.js           worked examples (Opus)
-js/catalog/content/*.js          one file per content agent
+js/catalog/content/*.js          one file per content agent (sec-*.js for Security scenarios, diagrams, building blocks, layer attacks)
 ```
 
 ---
@@ -22,7 +24,7 @@ js/catalog/content/*.js          one file per content agent
 | field | type | rule |
 |---|---|---|
 | `id` | string | kebab-case, equals its key **(checked)** |
-| `tab` | `"infra"` \| `"system-design"` \| `"frontend"` | **(checked)** |
+| `tab` | `"infra"` \| `"system-design"` \| `"frontend"` \| `"delivery"` \| `"security"` | **(checked)** |
 | `layer` | layer id | must exist in `CATALOG.layers` **(checked)**. This is the node's *home* for the concept index; the diagram position comes from layer `rows`. |
 | `kind` | `"component"` \| `"wall"` \| `"pattern"` | **(checked)**. component = a real thing you deploy/run (solid border). wall = traffic filter you pass *through* (full-width hatched bar). pattern = a technique or idea (dotted border). |
 | `name` | string | full name, e.g. "Application Load Balancer" |
@@ -34,8 +36,8 @@ js/catalog/content/*.js          one file per content agent
 | `connects` | `{ from: id[], to: id[] }` | upstream / downstream, every id resolves **(checked)**. Ids may point to other tabs. |
 | `config` | `{ format, title, value }` | `format`: `"yaml"` \| `"json"` \| `"code"`. For yaml/json `value` is an object (rendered as a collapsible, color-coded tree). For code, `value` is a string and add `lang`. **No real secrets, account ids or keys** – use `123456789012`, `example.com`, `EXAMPLE` **(checked)** |
 | `gotchas` | string[] | 2–5 items; at least one names an HTTP status or runtime error mode **(checked: ≥2)** |
-| `gcp` | `{ name, note }` | required for `tab` infra / system-design **(checked)**. `note`: one line on the meaningful difference. Patterns use the GCP way to do it. |
-| `standard` | `{ name, note }` | required for `tab` frontend instead of `gcp` **(checked)**: the ecosystem / browser standard (spec, API, or tool family). |
+| `gcp` | `{ name, note }` | required for `tab` infra / system-design **(checked)**; forbidden on frontend/delivery/security nodes **(checked)** — the modal keys section 7 off `!!standard && !gcp`, so a stray `gcp` silently flips it to "Google Cloud equivalent". `note`: one line on the meaningful difference. Patterns use the GCP way to do it. |
+| `standard` | `{ name, note }` | required for `tab` frontend / delivery / security instead of `gcp` **(checked)**: the ecosystem / browser standard (frontend), tools and standards (delivery), or security standard and cloud controls (security). |
 | `resources` | string[] | optional, CloudFormation types |
 | `inPath` | boolean | optional. `false` = not on the request path (dashed outline). |
 | `pathNote` | string | optional, short note shown on the chip. **Requires `inPath: false`** **(checked)** |
@@ -213,7 +215,53 @@ CATALOG.widgets.dataloader = { id, tab, layer, title, intro };
 }
 ```
 
-The orthogonal layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.js` on a 4px grid (`r=8` elbows, fanned ports, crossing bridges, masked labels 6–10px off strokes, and a bottom legend strip); `check.mjs` fails any diagram with overlapping zones, missing metadata, or geometry problems.
+The orthogonal layout is computed by `SE.diagramLayout(diagram, flow)` in `js/engine/core.js` on a 4px grid (`r=8` elbows, fanned ports, crossing bridges, masked labels 6–10px off strokes, and a bottom legend strip); `check.mjs` fails any diagram with overlapping zones, missing metadata, duplicate flow ids, or geometry problems.
+
+### Security collections (added with the Security tab)
+
+**Security scenario** (`CATALOG.securityScenarios[id]`, via `CATALOG.addSecurityScenarios({...})` in `sec-scenarios.js`; 8+ required) — same card shape as a question, for attack walkthroughs:
+
+```js
+{
+  id: "sec-xss", title: "XSS & Browser Script Injection", surface: "Frontend",  // one of the 8 filter surfaces (SURFACE_GROUP in security.js) (checked)
+  prompt: "One sentence of what the walkthrough covers.",
+  mechanism: { entry: "...", steps: ["...", ...], goal: "..." },               // steps 3+, all strings (checked)
+  impact: { blastRadius: ["...", ...], signals: ["...", ...] },                 // 2+ strings each (checked)
+  stack: { picks: { lb: "alb", ... }, on: ["waf"], off: [], why: "..." },        // infra pickers only; toggles resolve (checked).
+                                                                                 // "Load hardened stack" must trigger no infra/system-design warn rule (checked;
+                                                                                 // warn scope is infra/system-design only, since these stacks carry infra picks)
+  defenses: [{ id: "csp-policy", why: "..." }],                                  // 3–6, unique catalog ids (checked)
+  tradeoffs: [{ a: "...", b: "...", pickA: "...", pickB: "..." }],               // 2–4
+  bypasses: [{ title: "...", detail: "...", mitigation: "..." }],                // 2+
+  ladder: [{ tier: "Baseline", changes: ["...", ...] },                          // exactly Baseline, Defense in depth, Zero trust; 2+ strings each
+           { tier: "Defense in depth", changes: [...] }, { tier: "Zero trust", changes: [...] }]
+}
+```
+
+**Security diagram** (`CATALOG.securityDiagrams[scenarioId]`, via `CATALOG.addSecurityDiagrams({...})` in `sec-diagrams.js`): the question-diagram contract above, except `flows` is exactly `[attack, defended]` **in that order** (checked), each with ≥3 steps. The shared step-diagram engine keys playback off flow id, so duplicate or reordered flow ids must fail check.
+
+**Layer attacks** (`CATALOG.layerAttacks[layerId]`, via `CATALOG.addLayerAttacks({...})` in `sec-layer-attacks.js`): per-band attack drawers rendered on infra/frontend/delivery diagram bands only.
+
+```js
+{ id: "atk-edge-ddos", name: "...", surface: "...", how: "...", prevent: "...",
+  defenses: ["shield", ...],              // 1+ catalog ids (checked)
+  exposedWhen: { off: ["waf"] },          // optional condition|array: pill "Exposed in current stack" when it matches.
+                                         // Omit for config-only risks the picks don't model — a merely-selectable option
+                                         // (e.g. picking GraphQL) is not exposure.
+  scenario: "sec-ddos" }                  // optional security scenario id for the deep-link (checked)
+```
+
+`check.mjs` enforces the expected band set per tab (`SEC_ATTACK_LAYERS`); bands not listed there intentionally have no drawer.
+
+**Hardening blueprint** (`CATALOG.hardening`, via `CATALOG.addHardening([...])` in `structure-security.js`; 18+ items): whole-system controls scored against the current stack.
+
+```js
+{ id: "h-edge-waf", layer: "Edge & DDoS", tier: "baseline",  // layer: one of the six HARDENING_LAYERS in widgets-sec.js;
+  label: "...", why: "...", nodes: ["waf", ...],              // tier: baseline | defense-in-depth | zero-trust (all checked)
+  fail: [{ off: ["waf"] }, { lb: ["nlb"], off: ["cloudfront"] }] }  // pass/fail/when: condition or array, §9 semantics
+```
+
+Notes: a `pass` **array** is *any* match (§9), so a conjunction ("TLS end-to-end **and** EKS with a mesh") is one object `{ "tls-mode": [...], compute: [...], mesh: [...] }`, never an array of alternatives. Every layer needs ≥1 baseline item, and the default stack must pass every checkable baseline item (both `fail` and pass-only items) **(checked)**.
 
 ---
 

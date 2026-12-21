@@ -47,7 +47,7 @@ Give every user, service role, and CI job the smallest set of permissions on the
 **Analogy:** Giving a valet a key that only starts the engine and cannot open the glovebox or trunk.
 
 **Gotchas:**
-- Granting wildcard Resource: '*' on kms:Decrypt or iam:PassRole often allows trivial privilege escalation to full account admin.
+- Wildcard Resource: '*' on kms:Decrypt exposes everything encrypted under those keys, and wildcard iam:PassRole combined with permission to create or attach roles can escalate to a more privileged role — scope both to the exact resources.
 - Overly tight policies deployed without testing in staging trigger HTTP 403 AccessDenied errors on edge-case error paths.
 - Always check resource policies (S3 buckets, KMS keys, SQS queues) too: an open bucket policy undermines a tight IAM role.
 
@@ -77,7 +77,7 @@ Ensure state-changing requests (transfers, password resets, deletes) prove they 
 **Analogy:** A bank requiring a fresh one-time receipt stub from inside the branch before honoring a signed transfer slip.
 
 **Gotchas:**
-- Wait for state changes on GET endpoints: SameSite=Lax cookies are still sent on top-level cross-site GET navigations, so GET requests must never mutate state.
+- Never perform state changes on GET endpoints: SameSite=Lax cookies are still sent on top-level cross-site GET navigations, so GET requests must never mutate state.
 - If an app has an XSS flaw, an attacker can read the CSRF token too, which is why CSP and output encoding must back up CSRF tokens.
 - Wildcard CORS headers paired with cookies or forgotten Origin verification return 200 to attacker pages instead of failing with HTTP 403.
 

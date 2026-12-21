@@ -34,6 +34,7 @@ Signals & HTTP codes:
 - Real-time pattern: Short polling
 - Identity provider: Amazon Cognito
 - Load balancer / API entry: Amazon API Gateway
+- Where TLS ends: TLS all the way to the app
 - Middle layer: Backend for Frontend (BFF)
 - Compute: ECS on Fargate
 - Architecture style: Monolith
@@ -43,6 +44,8 @@ Signals & HTTP codes:
 - Database: Aurora / RDS for PostgreSQL
 - Connection pooling: Amazon RDS Proxy
 - High availability: Multi-AZ (active-passive)
+- CloudFront: on
+- WAF: on
 
 API Gateway validates JWT integrity, the BFF enforces route scopes, and every service query filters by the verified tenant and owner identity in Aurora.
 

@@ -23,7 +23,6 @@
         how: "Attackers query historical DNS or certificate transparency logs for your raw ALB IP and attack it directly, bypassing CloudFront and WAF completely.",
         prevent: "Restrict the ALB security group to the CloudFront managed prefix list and verify a secret custom Origin-Verify header on the listener.",
         defenses: ["cloudfront", "sg-lb", "waf"],
-        exposedWhen: { off: ["cloudfront"] },
         scenario: "sec-ddos"
       },
       {
@@ -52,8 +51,7 @@
         surface: "Bearer Token Verification",
         how: "Attackers rewrite JWT claims with alg: 'none', swap RS256 for HS256 signed with your public key, or replay tokens intended for another audience.",
         prevent: "Pin allowed asymmetric algorithms (RS256/EdDSA), validate iss/aud/exp using rotated JWKS public keys, and keep access tokens short-lived.",
-        defenses: ["jwt", "user-token-auth", "secrets-manager"],
-        exposedWhen: { idp: ["roll-your-own-auth"] },
+        defenses: ["jwt", "user-token-auth"],
         scenario: "sec-auth-jwt"
       }
     ],
@@ -70,10 +68,9 @@
         id: "atk-net-ipv6-egress",
         name: "IPv6 Public Exposure / Unfiltered Outbound C2",
         surface: "Dual-Stack / NAT / Egress",
-        how: "Because IPv6 addresses are globally routable without NAT, misconfigured Security Groups or missing egress-only gateways can accidentally accept inbound traffic or allow malware C2 callbacks.",
-        prevent: "Use Egress-Only Internet Gateways for IPv6 private subnets, keep default-deny inbound SGs, and inspect outbound traffic cleanly.",
-        defenses: ["egress-only-igw", "ip-dual-stack", "network-firewall"],
-        exposedWhen: { "ip-version": ["ip-dual-stack"] }
+        how: "Because IPv6 addresses are globally routable without NAT, security groups and NACLs that were only tightened for IPv4 can leave IPv6 paths wide open, and unrestricted outbound rules let malware call home over IPv6.",
+        prevent: "Use Egress-Only Internet Gateways for IPv6 private subnets, keep default-deny inbound SGs with an IPv6 twin for every IPv4 rule, and inspect outbound traffic cleanly.",
+        defenses: ["egress-only-igw", "ip-dual-stack", "network-firewall"]
       }
     ],
     "load-balancing": [
@@ -104,8 +101,7 @@
         surface: "GraphQL / BFF Gateway",
         how: "Deeply nested recursive queries (user → friends → posts → author...) or giant aliased batches amplify one small HTTP call into thousands of DB hits.",
         prevent: "Disable production introspection, enforce query depth and cost limits, persist-query allowlist hot operations, and enforce authz per resolver.",
-        defenses: ["graphql-gateway", "bff", "rate-limiting"],
-        exposedWhen: { middle: ["graphql-gateway"] }
+        defenses: ["graphql-gateway", "bff", "rate-limiting"]
       },
       {
         id: "atk-mid-bola",
@@ -114,7 +110,6 @@
         how: "Bypassing a middle BFF or trusting raw userId fields from JSON payloads lets a valid caller query another user's records (BOLA/IDOR).",
         prevent: "Centralize session-to-claim translation in a BFF and always re-verify object ownership inside backend services.",
         defenses: ["bff", "object-level-authz", "user-token-auth"],
-        exposedWhen: { middle: ["direct-to-service"] },
         scenario: "sec-bola-idor"
       }
     ],
@@ -139,11 +134,11 @@
       },
       {
         id: "atk-comp-sticky",
-        name: "Session Fixation & Stale Local State",
-        surface: "Stateful Compute",
-        how: "Pinning user state in server memory complicates session revocation and lets localized bursts pin and exhaust one sticky instance.",
-        prevent: "Keep compute stateless, externalize sessions to encrypted Valkey/BFF stores, and rotate session IDs cleanly on login.",
-        defenses: ["stateless", "elasticache-valkey"],
+        name: "Session Fixation & Sticky Stateful Sessions",
+        surface: "Stateful Compute / Session Lifecycle",
+        how: "An attacker plants a known session ID in the victim's browser before login (for example a cookie tossed from a sibling subdomain); if the app promotes that same pre-login ID to authenticated without rotating it, the attacker who chose the ID can impersonate the victim. Pinning sessions in server memory also makes revocation slow and lets bursts exhaust one sticky instance.",
+        prevent: "Rotate the session ID at login and on privilege changes, scope cookies with the __Host- prefix, keep compute stateless, and externalize sessions to an encrypted Valkey/BFF store so revocation is immediate.",
+        defenses: ["auth-cookies", "stateless", "elasticache-valkey"],
         exposedWhen: { state: ["stateful"] }
       }
     ],
@@ -162,10 +157,9 @@
         id: "atk-cache-poison",
         name: "Cache Poisoning & Unencrypted In-Transit Cache",
         surface: "Edge / Valkey / Memcached",
-        how: "Unkeyed headers change a response stored under a shared key, serving malicious redirects to every visitor; Memcached also lacks built-in TLS/AUTH.",
-        prevent: "Include only explicit safe inputs in cache keys, never cache personalized/authenticated responses publicly, and require TLS + AUTH in Valkey.",
-        defenses: ["elasticache-valkey", "cloudfront"],
-        exposedWhen: { cache: ["elasticache-memcached"] }
+        how: "Unkeyed headers change a response stored under a shared key, serving malicious redirects to every visitor; Memcached also has no client authentication (AUTH), and its in-transit TLS must be switched on when the cluster is created, so plaintext is the default.",
+        prevent: "Include only explicit safe inputs in cache keys, never cache personalized/authenticated responses publicly, and require TLS + AUTH in Valkey (Memcached offers no AUTH).",
+        defenses: ["elasticache-valkey", "cloudfront"]
       }
     ],
     data: [
@@ -174,7 +168,7 @@
         name: "SQL & NoSQL Injection",
         surface: "Aurora / DocumentDB Queries",
         how: "Concatenated inputs or unvalidated JSON operator objects rewrite query logic to dump tables or bypass filters.",
-        prevent: "Always use parameterized prepared statements, validate incoming JSON types, enforce least-privilege DB roles, and add Postgres Row-Level Security.",
+        prevent: "Always use parameterized prepared statements, validate incoming JSON types, enforce least-privilege DB roles, and use Postgres Row-Level Security to limit the blast radius if a query goes wrong.",
         defenses: ["parameterized-queries", "aurora-postgres", "least-privilege"],
         scenario: "sec-injection"
       },
@@ -204,7 +198,7 @@
         surface: "Pod → Worker Node Role",
         how: "If IMDSv2 hop limit is >1 and Pod Identity is missing, a compromised container queries 169.254.169.254 and inherits permissions meant for the whole cluster node.",
         prevent: "Use EKS Pod Identity per service account, enforce IMDSv2 hop limit 1, and block 169.254.169.254 in pod egress NetworkPolicies.",
-        defenses: ["pod-identity", "ssrf-egress-controls", "k8s-rbac-namespaces"],
+        defenses: ["pod-identity", "ssrf-egress-controls", "k8s-network-policy"],
         scenario: "sec-ssrf-imds"
       }
     ],
@@ -290,7 +284,7 @@
         prevent: "Move session credentials out of JS-readable web storage into HttpOnly, Secure, SameSite cookies managed by a BFF.",
         defenses: ["auth-cookies", "storage-cookies", "fe-bff"],
         exposedWhen: { storage: ["storage-local", "storage-session"] },
-        scenario: "sec-csrf-session"
+        scenario: "sec-xss"
       },
       {
         id: "atk-ferun-3p",
@@ -375,7 +369,7 @@
         surface: "Feature Flags / Client SDK",
         how: "Evaluating sensitive admin or paid-tier flags strictly on the client lets attackers flip flags in memory or discover unreleased endpoints in flag payloads.",
         prevent: "Evaluate authorization and paid-tier entitlements on the server, expose only user-scoped flag booleans to browsers, and protect kill switches with RBAC.",
-        defenses: ["feature-flags", "flag-rollout", "object-level-authz"]
+        defenses: ["feature-flags", "flag-rollout", "user-token-auth"]
       }
     ]
   });

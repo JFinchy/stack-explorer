@@ -48,11 +48,11 @@
         { label: "EDGE & ORIGIN", c0: 3, r0: 0, c1: 4, r1: 2, kind: "default" }
       ],
       nodes: [
-        { id: "attacker", label: "Malicious payload", icon: "👾", col: 0, row: 1, role: "input", tag: "INPUT", sub: "untrusted HTML text", glyph: "code", node: "persona-human" },
+        { id: "attacker", label: "Malicious payload", icon: "👾", col: 0, row: 1, role: "input", tag: "INPUT", sub: "untrusted HTML text", glyph: "code" },
         { id: "parser", label: "HTML / DOM sink", icon: "🌐", col: 1, row: 1, role: "focal", tag: "BROWSER", sub: "encode + TrustedType", glyph: "browser", node: "dom-tree" },
         { id: "csp", label: "CSP + Headers", icon: "📜", col: 2, row: 0, role: "focal", tag: "CSP", sub: "nonce + connect-src", glyph: "shield", node: "csp-policy" },
         { id: "cookie", label: "HttpOnly cookie", icon: "🍪", col: 3, row: 2, role: "store", tag: "SESSION", sub: "hidden from JS", glyph: "cookie", node: "auth-cookies" },
-        { id: "cdn", label: "Edge headers", icon: "🌍", col: 3, row: 1, role: "backend", tag: "EDGE", sub: "inject CSP + nonce", glyph: "globe", node: "security-headers" },
+        { id: "cdn", label: "Edge headers", icon: "🌍", col: 3, row: 1, role: "backend", tag: "EDGE", sub: "CSP + security headers", glyph: "globe", node: "security-headers" },
         { id: "bff", label: "BFF / App SSR", icon: "🧭", col: 4, row: 1, role: "backend", tag: "BFF", sub: "holds tokens safely", glyph: "server", node: "bff" }
       ],
       flows: [
@@ -70,7 +70,7 @@
           steps: [
             { from: "attacker", to: "cdn", tag: "SUBMISSION", kind: "default", text: "Untrusted input passes through edge WAF and server validation" },
             { from: "cdn", to: "bff", tag: "FORWARD", kind: "default", text: "Backend stores raw data safely and renders templates using contextual encoding" },
-            { from: "bff", to: "cdn", tag: "ADD CSP NONCE", kind: "link", text: "Edge middleware attaches a fresh strict nonce CSP and Set-Cookie security headers" },
+            { from: "bff", to: "cdn", tag: "ADD CSP NONCE", kind: "link", text: "SSR stamps a fresh per-response nonce into the HTML it emits; the edge serves the strict CSP header, so injected markup has no valid nonce" },
             { from: "cdn", to: "parser", tag: "SAFE ESCAPE", kind: "link", text: "Browser treats comment characters strictly as text nodes via textContent / auto-escaping" },
             { from: "parser", to: "csp", tag: "CSP BLOCKS JS", kind: "accent", text: "Even if a sink slips, strict script-src nonce refuses injected script execution and logs a report" },
             { from: "bff", to: "cookie", tag: "JS LOCKED OUT", kind: "async", text: "BFF issues HttpOnly cookies so JavaScript cannot read or exfiltrate session tokens" }
@@ -86,7 +86,7 @@
         { label: "EDGE & SERVER", c0: 3, r0: 0, c1: 4, r1: 2, kind: "default" }
       ],
       nodes: [
-        { id: "evil", label: "Rogue website", icon: "🕳️", col: 0, row: 1, role: "input", tag: "CROSS", sub: "forged POST form", glyph: "alert", node: "client-spa" },
+        { id: "evil", label: "Rogue website", icon: "🕳️", col: 0, row: 1, role: "input", tag: "CROSS", sub: "forged POST form", glyph: "alert" },
         { id: "browser", label: "Victim browser", icon: "🌐", col: 1, row: 1, role: "backend", tag: "COOKIE", sub: "SameSite=Lax gate", glyph: "cookie", node: "auth-cookies" },
         { id: "csrf", label: "CSRF + Origin", icon: "🎟️", col: 2, row: 0, role: "focal", tag: "GUARD", sub: "Origin + X-CSRF", glyph: "shield", node: "csrf-protection" },
         { id: "cors", label: "CORS allowlist", icon: "🌍", col: 2, row: 2, role: "store", tag: "CORS", sub: "exact origin match", glyph: "globe", node: "cors-sop" },
@@ -100,7 +100,7 @@
             { from: "evil", to: "browser", tag: "AUTO POST", kind: "accent", text: "Rogue page secretly submits a cross-origin POST form while the victim stays signed in" },
             { from: "browser", to: "bff", tag: "COOKIE SENT", kind: "accent", text: "Without SameSite=Lax/Strict, the browser attaches the victim's session cookie automatically" },
             { from: "bff", to: "api", tag: "NO TOKEN CHECK", kind: "accent", text: "Server skips Origin and CSRF-token verification, accepting the forged mutation" },
-            { from: "api", to: "cors", tag: "WILDCARD READ", kind: "async", text: "Permissive CORS reflection even exposes the private response back to attacker JavaScript" }
+            { from: "api", to: "evil", tag: "WILDCARD READ", kind: "async", text: "If CORS reflects any Origin with credentials, the rogue page's JavaScript can also read the private response — but the mutation already executed" }
           ]
         },
         {
@@ -110,7 +110,7 @@
             { from: "browser", to: "bff", tag: "NO COOKIE SENT", kind: "link", text: "SameSite=Lax blocks the browser from attaching the __Host- session cookie on cross-site POSTs" },
             { from: "bff", to: "csrf", tag: "CHECK ORIGIN", kind: "accent", text: "BFF also sees Sec-Fetch-Site: cross-site and a missing X-CSRF-Token header" },
             { from: "csrf", to: "evil", tag: "403 REJECT", kind: "accent", text: "Request stops at the BFF with 403 Forbidden; the API mutation never executes" },
-            { from: "browser", to: "cors", tag: "PREFLIGHT DENY", kind: "async", text: "Strict exact-origin CORS blocks cross-origin reads for unapproved domains" },
+            { from: "browser", to: "cors", tag: "NO READ ACCESS", kind: "async", text: "Strict exact-origin CORS: the browser hides the response from the rogue origin (CORS controls reading, and SameSite plus the token check above already stopped the mutation)" },
             { from: "bff", to: "api", tag: "SAME-ORIGIN OK", kind: "link", text: "Only genuine same-origin requests with valid session + token reach backend services" }
           ]
         }
@@ -165,7 +165,7 @@
         { id: "waf", label: "WAF auth limit", icon: "🧱", col: 1, row: 1, role: "backend", tag: "WAF", sub: "tight /login throttle", glyph: "shield", node: "waf" },
         { id: "idp", label: "Cognito + MFA", icon: "🪪", col: 2, row: 0, role: "focal", tag: "IDP", sub: "lockout + RS256 sign", glyph: "key", node: "cognito" },
         { id: "gw", label: "BFF / JWT check", icon: "🔐", col: 2, row: 1, role: "focal", tag: "VERIFY", sub: "pin alg + JWKS + exp", glyph: "lock", node: "jwt" },
-        { id: "kms", label: "Managed JWKS", icon: "🔑", col: 3, row: 2, role: "store", tag: "KEYS", sub: "rotating RS256 keys", glyph: "key", node: "secrets-manager" },
+        { id: "jwks", label: "Managed JWKS", icon: "🔑", col: 3, row: 2, role: "store", tag: "KEYS", sub: "public RS256 keys", glyph: "key" },
         { id: "api", label: "Protected API", icon: "📦", col: 4, row: 1, role: "backend", tag: "API", sub: "reads verified sub", glyph: "server", node: "user-token-auth" }
       ],
       flows: [
@@ -182,7 +182,7 @@
           steps: [
             { from: "bot", to: "waf", tag: "RATE CAP", kind: "link", text: "WAF throttles high-velocity POST bursts hitting /login with 429 Too Many Requests" },
             { from: "waf", to: "idp", tag: "ADAPTIVE MFA", kind: "default", text: "Cognito flags compromised passwords, slows retries, and requires MFA / Passkeys" },
-            { from: "idp", to: "kms", tag: "PUBLISH JWKS", kind: "async", text: "Cognito manages asymmetric RS256 keys internally and publishes public JWKS endpoints" },
+            { from: "idp", to: "jwks", tag: "PUBLISH JWKS", kind: "async", text: "Cognito manages asymmetric RS256 keys internally and publishes the public keys as a JWKS endpoint that verifiers fetch (no signing secret leaves the IdP)" },
             { from: "bot", to: "gw", tag: "FORGED TOKEN", kind: "accent", text: "Tampered alg:none or HS256 JWT reaches the BFF/gateway authorization check" },
             { from: "gw", to: "bot", tag: "401 REJECT", kind: "accent", text: "Pinned RS256 JWKS verification rejects bad signature, iss, aud, or expired tokens with 401" },
             { from: "gw", to: "api", tag: "VERIFIED SUB", kind: "link", text: "Only cryptographically verified caller claims pass through to backend services" }
@@ -201,7 +201,7 @@
         { id: "user", label: "Webhook URL", icon: "🧑‍💻", col: 0, row: 1, role: "input", tag: "URL", sub: "169.254.169.254 link", glyph: "browser", node: "client-spa" },
         { id: "app", label: "Fetch service", icon: "📦", col: 1, row: 1, role: "backend", tag: "APP", sub: "URL preview / PDF", glyph: "server", node: "eks" },
         { id: "ssrf", label: "IP & DNS gate", icon: "🚧", col: 2, row: 1, role: "focal", tag: "GUARD", sub: "deny private + 302", glyph: "ban", node: "ssrf-egress-controls" },
-        { id: "imds", label: "IMDSv2 meta", icon: "🪪", col: 3, row: 0, role: "focal", tag: "IMDSV2", sub: "PUT token + hop=1", glyph: "lock", node: "pod-identity" },
+        { id: "imds", label: "IMDSv2 meta", icon: "🪪", col: 3, row: 0, role: "focal", tag: "IMDSV2", sub: "PUT token + hop=1", glyph: "lock" },
         { id: "fw", label: "Egress + DNS FW", icon: "🧱", col: 3, row: 2, role: "store", tag: "EGRESS", sub: "allowlist domains", glyph: "shield", node: "network-firewall" },
         { id: "iam", label: "Node / Pod IAM", icon: "🗝️", col: 4, row: 1, role: "store", tag: "IAM", sub: "S3 / secrets access", glyph: "key", node: "iam" }
       ],
@@ -223,7 +223,7 @@
             { from: "ssrf", to: "user", tag: "400 REJECTED", kind: "accent", text: "Any private or link-local IP target fails immediately with 400 Bad Request" },
             { from: "ssrf", to: "imds", tag: "IMDSV2 401", kind: "async", text: "Even if bypassed, IMDSv2 requires PUT token + hop limit 1, rejecting GETs with 401" },
             { from: "ssrf", to: "fw", tag: "ALLOWLIST", kind: "link", text: "Valid external URLs pass through DNS Firewall & Network Firewall to approved destinations" },
-            { from: "fw", to: "iam", tag: "ZERO ACCESS", kind: "async", text: "Dedicated fetcher role holds zero IAM access to production databases or secrets" }
+            { from: "app", to: "iam", tag: "ZERO ACCESS", kind: "async", text: "The fetch worker runs under its own Pod Identity role holding zero access to production databases or secrets, never the node role" }
           ]
         }
       ]

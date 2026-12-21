@@ -81,7 +81,7 @@
         }
       },
       gotchas: [
-        "Granting wildcard Resource: '*' on kms:Decrypt or iam:PassRole often allows trivial privilege escalation to full account admin.",
+        "Wildcard Resource: '*' on kms:Decrypt exposes everything encrypted under those keys, and wildcard iam:PassRole combined with permission to create or attach roles can escalate to a more privileged role — scope both to the exact resources.",
         "Overly tight policies deployed without testing in staging trigger HTTP 403 AccessDenied errors on edge-case error paths.",
         "Always check resource policies (S3 buckets, KMS keys, SQS queues) too: an open bucket policy undermines a tight IAM role."
       ],

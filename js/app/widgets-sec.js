@@ -89,9 +89,9 @@
     var status = loadPct <= 85 ? "healthy" : loadPct <= 115 ? "degraded" : "saturated";
 
     var totalDropped = shieldDropped + cdnDropped + wafDropped;
-    var dropPct = rps > 0 ? Math.round((totalDropped / rps) * 100) : 100;
+    var dropPctTxt = originAttack === 0 ? "100%" : (Math.floor((totalDropped / rps) * 1000) / 10) + "%";
     var summary = status === "healthy"
-      ? "Healthy: " + dropPct + "% of attack traffic dropped before origin; real users see 200 OK (" + legitServedPct + "% served)."
+      ? "Healthy: " + dropPctTxt + " of attack traffic dropped before origin; real users see 200 OK (" + legitServedPct + "% served)."
       : status === "degraded"
         ? "Degraded: origin at " + loadPct + "% utilization; some real requests queue or see 503 (" + legitServedPct + "% served)."
         : "Origin saturated (" + loadPct + "% demand vs capacity): real users hit 503/504 timeouts (only " + legitServedPct + "% served).";
@@ -159,14 +159,15 @@
       S.el("path", { d: "M 262,110 V 148", "class": "dd-edge-async", "marker-end": "url(#ddos-m-muted)" }, svg);
       S.el("rect", { x: 204, y: 148, width: 116, height: 32, rx: 4, "class": "dd-zone" }, svg);
       S.el("text", { x: 262, y: 162, "text-anchor": "middle", "class": "dd-lbl-text link" }, svg).textContent = "DROP -" + fmtK(res.shieldDropped);
-      S.el("text", { x: 262, y: 174, "text-anchor": "middle", "class": "dd-sub" }, svg).textContent = "SYN/UDP scrubbed";
+      S.el("text", { x: 262, y: 174, "text-anchor": "middle", "class": "dd-sub" }, svg).textContent = "L3/L4 scrubbed";
     }
     var edgeDrops = res.cdnDropped + res.wafDropped;
     if (edgeDrops > 0) {
       S.el("path", { d: "M 420,110 V 148", "class": "dd-edge-async", "marker-end": "url(#ddos-m-muted)" }, svg);
       S.el("rect", { x: 362, y: 148, width: 116, height: 32, rx: 4, "class": "dd-zone" }, svg);
       S.el("text", { x: 420, y: 162, "text-anchor": "middle", "class": "dd-lbl-text link" }, svg).textContent = "DROP -" + fmtK(edgeDrops);
-      S.el("text", { x: 420, y: 174, "text-anchor": "middle", "class": "dd-sub" }, svg).textContent = (opts.cdn ? "cached " : "") + (opts.waf ? "429/403" : "");
+      var edgeCap = [opts.cdn ? (res.vector === "http-get" ? "cache hits" : res.vector === "slowloris" ? "header buffer" : "edge absorb") : "", opts.waf ? "429/403" : ""].filter(Boolean).join(" · ");
+      S.el("text", { x: 420, y: 174, "text-anchor": "middle", "class": "dd-sub" }, svg).textContent = edgeCap;
     }
 
     // Boxes
@@ -218,7 +219,7 @@
       b.appendChild(h("div.ft-row", null,
         h("label", { "for": "ddos-rps" }, "Attack volume "),
         h("input", {
-          type: "range", id: "ddos-rps", min: 20000, max: 1000000, step: 20000, value: s.attackRps,
+          type: "range", id: "ddos-rps", min: 20000, max: 1000000, step: 10000, value: s.attackRps,
           "data-focus-key": "ddos:rps", "aria-valuetext": fmtK(s.attackRps) + " requests per second",
           onchange: function (e) { s.attackRps = +e.target.value; redraw(b, draw, say); }
         }),
@@ -252,22 +253,22 @@
     "stored-xss": {
       label: "Stored XSS",
       threat: "Comment field injects an inline script tag into server-rendered HTML.",
-      gates: ["parser", "csp", "cookie", "server"]
+      controls: ["encode", "csp", "cookies"]
     },
     "dom-xss": {
       label: "DOM XSS",
       threat: "Client router writes untrusted URL parameter into innerHTML.",
-      gates: ["parser", "csp", "cookie", "server"]
+      controls: ["encode", "csp", "cookies"]
     },
     csrf: {
       label: "Cross-Site CSRF",
       threat: "Rogue site auto-submits an authenticated POST form toward your API.",
-      gates: ["parser", "csp", "cookie", "server"]
+      controls: ["cookies", "csrfToken"]
     },
     clickjack: {
       label: "Clickjacking",
       threat: "Malicious site embeds your account settings inside a hidden transparent iframe.",
-      gates: ["parser", "csp", "cookie", "server"]
+      controls: ["csp", "cookies"]
     }
   };
 
@@ -292,7 +293,7 @@
       } else {
         gates.push({ id: "parser", label: "Encoding / DOM API", state: "bypass", note: "Script parsed live" });
         gates.push({ id: "csp", label: "CSP Gate", state: "bypass", note: "No strict CSP" });
-        gates.push({ id: "cookie", label: "Cookie Boundary", state: o.cookies ? "block" : "bypass", note: o.cookies ? "HttpOnly hid cookie" : "Token stolen by JS" });
+        gates.push({ id: "cookie", label: "Cookie Boundary", state: o.cookies ? "contain" : "bypass", note: o.cookies ? "HttpOnly hid cookie" : "Token stolen by JS" });
         gates.push({ id: "server", label: "API Target", state: "bypass", note: "Forged API calls" });
       }
     } else if (atk === "csrf") {
@@ -319,7 +320,7 @@
       } else {
         gates.push({ id: "csp", label: "CSP Gate", state: "bypass", note: "No frame protection" });
       }
-      gates.push({ id: "cookie", label: "Cookie Boundary", state: o.csp ? "na" : (o.cookies ? "block" : "bypass"), note: o.cookies ? "SameSite omitted it" : "Cookie sent in frame" });
+      gates.push({ id: "cookie", label: "Cookie Boundary", state: o.csp ? "na" : (o.cookies ? "contain" : "bypass"), note: o.csp ? "Frame refused by CSP" : (o.cookies ? "SameSite omitted it" : "Cookie sent in frame") });
       gates.push({ id: "server", label: "UI Action", state: blocked ? "na" : "bypass", note: blocked ? "Frame refused" : "Stealth click OK" });
     }
 
@@ -364,8 +365,8 @@
       var x = xs[i], cls = stopped ? "dd-edge-async" : (g.state === "block" ? "dd-edge-link" : "dd-edge-accent");
       var mk = stopped ? "url(#bd-m-muted)" : (g.state === "block" ? "url(#bd-m-link)" : "url(#bd-m-accent)");
       S.el("path", { d: "M " + prevEnd + ",92 H " + x, "class": cls, "marker-end": mk }, svg);
-      var role = g.state === "block" ? "backend" : (g.state === "bypass" ? "focal" : "external");
-      var badge = g.state === "block" ? "BLOCKED" : g.state === "bypass" ? "BYPASSED" : g.state === "pass" ? "SENT" : "STANDBY";
+      var role = g.state === "block" ? "backend" : (g.state === "bypass" ? "focal" : g.state === "contain" ? "store" : "external");
+      var badge = g.state === "block" ? "BLOCKED" : g.state === "bypass" ? "BYPASSED" : g.state === "contain" ? "CONTAINED" : g.state === "pass" ? "SENT" : "STANDBY";
       var sub = g.note.length > 19 ? g.note.slice(0, 18) + "…" : g.note;
       var box = boxNode(svg, x, 60, 116, 62, role, badge, g.label.split(" / ")[0], sub);
       if (g.state === "block") {
@@ -381,10 +382,11 @@
     S.el("line", { x1: 18, y1: ly, x2: Wd - 18, y2: ly, "class": "dd-legend-rule" }, svg);
     S.el("text", { x: 18, y: ly + 24, "class": "dd-legend-head" }, svg).textContent = "LEGEND";
     [
-      { kind: "box", style: "fill:#161f3b;stroke:var(--dd-ink)", x: 88, txt: "Attack stopped here" },
-      { kind: "box", style: "fill:var(--dd-accent-tint);stroke:var(--dd-accent)", x: 244, txt: "Control missing / bypassed" },
-      { kind: "line", cls: "dd-edge-accent", x: 432, txt: "Live attack path" },
-      { kind: "line", cls: "dd-edge-async", x: 562, txt: "Never reached" }
+      { kind: "box", style: "fill:#161f3b;stroke:var(--dd-ink)", x: 76, txt: "Stopped here" },
+      { kind: "box", style: "fill:var(--dd-accent-tint);stroke:var(--dd-accent)", x: 192, txt: "Missing / bypassed" },
+      { kind: "box", style: "fill:rgba(238,242,252,0.06);stroke:var(--dd-muted)", x: 338, txt: "Contained" },
+      { kind: "line", cls: "dd-edge-accent", x: 448, txt: "Live attack path" },
+      { kind: "line", cls: "dd-edge-async", x: 576, txt: "Never reached" }
     ].forEach(function (it) {
       if (it.kind === "box") S.el("rect", { x: it.x, y: ly + 15, width: 16, height: 12, rx: 3, "class": "dd-node-box", style: it.style }, svg);
       else S.el("line", { x1: it.x, y1: ly + 21, x2: it.x + 18, y2: ly + 21, "class": it.cls }, svg);
@@ -407,7 +409,7 @@
         ["csp", "Strict CSP header (nonce script-src + frame-ancestors 'none')"],
         ["cookies", "HttpOnly + Secure + SameSite=Lax cookies"],
         ["csrfToken", "Origin check + per-session anti-CSRF token"]
-      ].map(function (c) {
+      ].filter(function (c) { return BROWSER_ATTACKS[s.attack].controls.indexOf(c[0]) !== -1; }).map(function (c) {
         return h("label.mech-check", null,
           h("input", {
             type: "checkbox", checked: s[c[0]] ? true : null, "data-focus-key": "bd:" + c[0], "data-bd-ctl": c[0],
@@ -545,6 +547,7 @@
             h("span.rd-mark", { "aria-hidden": "true" }, mark),
             h("div", null,
               h("strong", null, x.item.label),
+              h("span.sr-only", null, " (" + ({ pass: "in your stack", fail: "missing from your stack", manual: "set up alongside" })[x.status] + ")"),
               x.item.tier !== s.tier ? h("span.rd-stage", null, x.item.tier) : null,
               h("span.rd-why", null, x.item.why + (x.status === "fail" ? " Exposed in current stack — click Apply hardened stack defaults or change picks on Infrastructure." : "")),
               h("span.rd-links", null, x.item.nodes.slice(0, 3).map(function (id, i) { return [i ? " · " : "", learn(id, App.nodeName(id))]; }))));

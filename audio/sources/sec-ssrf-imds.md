@@ -26,7 +26,7 @@ What breaks:
 
 Signals & HTTP codes:
 - GuardDuty alert: UnauthorizedAccess:IAMUser/InstanceCredentialExfiltration.OutsideAWS.
-- AWS DNS Firewall / Network Firewall blocked-domain logs querying internal or raw IP targets.
+- DNS Firewall logs for internal or unapproved domain lookups, and Network Firewall/flow logs for raw-IP egress attempts (DNS Firewall never sees IP literals).
 - Unexpected 400/401 responses on 169.254.169.254 when IMDSv2 rejects headerless GETs.
 
 ### Hardened stack
@@ -34,6 +34,7 @@ Signals & HTTP codes:
 - Real-time pattern: Short polling
 - Identity provider: Amazon Cognito
 - Load balancer / API entry: Application Load Balancer
+- Where TLS ends: TLS all the way to the app
 - Middle layer: Backend for Frontend (BFF)
 - Compute: Amazon EKS (Kubernetes)
 - Architecture style: Microservices
@@ -45,8 +46,10 @@ Signals & HTTP codes:
 - High availability: Multi-AZ (active-passive)
 - Node provisioning: Karpenter
 - Service mesh: Istio ambient mode
+- CloudFront: on
+- WAF: on
 
-EKS with Pod Identity (and IMDS blocked from pods), Karpenter nodes enforcing IMDSv2, Istio Ambient mTLS, and egress/DNS firewalls cut off both metadata theft and internal VPC pivoting.
+Run the fetch workers on EKS with Pod Identity so each gets its own minimal IAM role instead of the node role, require IMDSv2 with a hop limit of 1 in the node configuration, and cut off VPC pivoting with DNS/Network Firewall egress filtering plus NetworkPolicies that deny the metadata address. (The node-provisioning and mesh picks below are the surrounding cluster choices, not what stops SSRF.)
 
 ### Flow: Attack path (unprotected)
 1. Webhook URL → Fetch service: Attacker supplies 169.254.169.254 or a DNS-rebinding URL to a webhook/preview endpoint
@@ -60,10 +63,10 @@ EKS with Pod Identity (and IMDS blocked from pods), Karpenter nodes enforcing IM
 3. IP & DNS gate → Webhook URL: Any private or link-local IP target fails immediately with 400 Bad Request
 4. IP & DNS gate → IMDSv2 meta: Even if bypassed, IMDSv2 requires PUT token + hop limit 1, rejecting GETs with 401
 5. IP & DNS gate → Egress + DNS FW: Valid external URLs pass through DNS Firewall & Network Firewall to approved destinations
-6. Egress + DNS FW → Node / Pod IAM: Dedicated fetcher role holds zero IAM access to production databases or secrets
+6. Fetch service → Node / Pod IAM: The fetch worker runs under its own Pod Identity role holding zero access to production databases or secrets, never the node role
 
 ### Defenses used
-- **SSRF defense & IMDSv2:** Enforces IMDSv2, blocks RFC1918/link-local IPs after DNS resolution, and disables open redirects.
+- **SSRF defense & IMDSv2:** Enforces IMDSv2, blocks RFC1918/link-local IPs after DNS resolution, and disables automatic redirects.
 - **AWS Network Firewall:** Inspects and blocks unauthorized outbound connections from private subnets.
 - **Route 53 Resolver DNS Firewall:** Blocks lookups to unapproved domains or DNS-tunneling destinations at the VPC resolver.
 - **IAM for pods (EKS Pod Identity, IRSA):** Grants each Kubernetes service account its own minimal IAM role instead of letting pods use the node role.
@@ -78,6 +81,6 @@ EKS with Pod Identity (and IMDS blocked from pods), Karpenter nodes enforcing IM
 - **Missing IMDSv2 hop limit in containers.** Default IMDSv2 hop limit of 1 blocks Docker/container bridged hops, whereas raising it to 2 re-exposes node credentials to pods. Real fix: Keep HttpTokens=required, HttpPutResponseHopLimit=1, and use EKS Pod Identity + NetworkPolicy denying 169.254.169.254/32.
 
 ### Hardening ladder
-- **Baseline:** Require IMDSv2 (HttpTokens=required, hop limit 1) across all instances; Reject non-HTTPS/HTTP schemes and private/link-local IPs; Disable automatic redirects on user-triggered HTTP fetches
+- **Baseline:** Require IMDSv2 (HttpTokens=required, hop limit 1) across all instances; Reject non-http(s) schemes and private/link-local IPs; Disable automatic redirects on user-triggered HTTP fetches
 - **Defense in depth:** Run user-URL fetchers through a dedicated DNS/IP-pinned proxy with zero IAM permissions; Add VPC DNS Firewall and Network Firewall egress filtering; Use EKS Pod Identity + NetworkPolicy blocking 169.254.169.254
-- **Zero trust:** Enable GuardDuty credential-exfiltration alerts with automated session revocation; Enforce mTLS across internal services so raw TCP SSRF cannot call private endpoints
+- **Zero trust:** Enable GuardDuty credential-exfiltration alerts with automated session revocation; Give every workload its own identity and authorize destinations per identity (mTLS proves who is calling; authorization policy decides which internal endpoints it may reach)

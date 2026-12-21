@@ -121,7 +121,7 @@
       label: "End-to-end internal TLS and default-deny pod NetworkPolicies",
       why: "Assumes the VPC can be breached and prevents lateral east-west scanning or eavesdropping.",
       nodes: ["tls-end-to-end", "k8s-network-policy", "mesh-istio-ambient"],
-      pass: [{ "tls-mode": ["tls-end-to-end"] }, { compute: ["eks"], mesh: MESHED }]
+      pass: { "tls-mode": ["tls-end-to-end"], compute: ["eks"], mesh: MESHED }
     },
 
     // Backend & Data

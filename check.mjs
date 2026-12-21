@@ -2,6 +2,7 @@
 // Stack Explorer catalog + engine checks. Usage: node check.mjs [--allow-missing] [--quiet]
 // --allow-missing: references to nodes/questions not written yet count as "pending", not failures
 // (used only before the content phases have run).
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -181,7 +182,10 @@ for (const [id, n] of Object.entries(C.nodes)) {
     else ok(n.config.value && typeof n.config.value === "object", `${w}: ${n.config.format} config value must be an object`);
   }
   ok(arr(n.gotchas) && n.gotchas.length >= 2 && n.gotchas.length <= 6 && n.gotchas.every(str), `${w}: gotchas needs 2-6 strings`);
-  if (n.tab === "frontend" || n.tab === "delivery" || n.tab === "security") ok(n.standard && str(n.standard.name) && str(n.standard.note), `${w}: ${n.tab} nodes need standard {name, note}`);
+  if (n.tab === "frontend" || n.tab === "delivery" || n.tab === "security") {
+    ok(n.standard && str(n.standard.name) && str(n.standard.note), `${w}: ${n.tab} nodes need standard {name, note}`);
+    ok(!n.gcp, `${w}: ${n.tab} nodes must not carry gcp (the modal would flip section 7 to the Google Cloud equivalent)`);
+  }
   else ok(n.gcp && str(n.gcp.name) && str(n.gcp.note), `${w}: needs gcp {name, note}`);
   if (n.pathNote !== undefined) ok(n.inPath === false, `${w}: pathNote requires inPath: false`);
   if (n.inPath !== undefined) ok(typeof n.inPath === "boolean", `${w}: inPath must be boolean`);
@@ -327,7 +331,11 @@ if (has("core-web-vitals")) {
 }
 
 // ---------- widgets ----------
-for (const [id, wd] of Object.entries(C.widgets)) ok(wd.id === id && TABS.includes(wd.tab) && layerIds.has(wd.layer) && str(wd.title), `widget ${id}: needs id, tab, layer, title`);
+for (const [id, wd] of Object.entries(C.widgets)) {
+  ok(wd.id === id && TABS.includes(wd.tab) && layerIds.has(wd.layer) && str(wd.title), `widget ${id}: needs id, tab, layer, title`);
+  const wl = C.layers.find((l) => l.id === wd.layer);
+  ok(!wl || wl.tab === wd.tab, `widget ${id}: layer "${wd.layer}" belongs to tab "${wl && wl.tab}", not "${wd.tab}"`);
+}
 
 // ---------- flows ----------
 for (const [fid, f] of Object.entries(C.flows)) {
@@ -638,9 +646,10 @@ function validateStepDiagram(w, d) {
   }
   ok(focalCount >= 1 && focalCount <= 2, `${w}: needs 1-2 focal nodes (got ${focalCount})`);
   ok(arr(d.flows) && d.flows.length >= 1, `${w}: needs at least one flow`);
-  const used = new Set();
+  const used = new Set(), flowIds = new Set();
   for (const f of d.flows || []) {
-    ok(str(f.id) && str(f.label) && arr(f.steps) && f.steps.length >= 3, `${w}: flow "${f.id}" needs id, label and at least 3 steps`);
+    ok(str(f.id) && !flowIds.has(f.id), `${w}: flow id "${f.id}" missing or duplicate`); flowIds.add(f.id);
+    ok(str(f.label) && arr(f.steps) && f.steps.length >= 3, `${w}: flow "${f.id}" needs id, label and at least 3 steps`);
     for (const st of f.steps || []) {
       ok(ids.has(st.from) && ids.has(st.to) && st.from !== st.to, `${w}/${f.id}: step "${st.text}" must join two different known nodes`);
       ok(str(st.tag) && st.tag.length <= 14, `${w}/${f.id}: step tag "${st.tag}" must be 1-14 chars`);
@@ -665,13 +674,23 @@ for (const [qid, d] of Object.entries(C.diagrams || {})) {
 // ---------- security scenarios, diagrams, layer attacks & hardening ----------
 const SEC_TIERS = ["baseline", "defense-in-depth", "zero-trust"];
 const SEC_LADDER = ["Baseline", "Defense in depth", "Zero trust"];
+const SEC_SURFACES = ["Edge & Network", "Frontend", "Frontend ↔ Auth", "Identity & Auth", "API & App", "Backend → Data", "Backend → VPC/IAM", "Delivery"];
+const SEC_HARDENING_LAYERS = ["Edge & DDoS", "Auth & Session", "Network & VPC", "Backend & Data", "Frontend & Browser", "Delivery & Supply Chain"];
+// Layers that carry per-band attack drawers. Intentionally none: infra clients/realtime/foundations/rail,
+// frontend fe-personas/fe-rail, delivery dl-operate/dl-rail; system-design and security have no diagram bands.
+const SEC_ATTACK_LAYERS = {
+  infra: ["edge", "auth", "network", "load-balancing", "middle", "compute", "async", "caching", "data", "kubernetes", "private-access"],
+  frontend: ["fe-build", "fe-connection", "fe-edge", "fe-rendering", "fe-engine", "fe-runtime", "fe-bridge"],
+  delivery: ["dl-code", "dl-branching", "dl-ci", "dl-release", "dl-deploy", "dl-progressive"]
+};
 ok(Object.keys(C.securityScenarios || {}).length >= 8, "security: at least 8 security scenarios needed");
 for (const [sid, s] of Object.entries(C.securityScenarios || {})) {
   const w = `security scenario ${sid}`;
   ok(s.id === sid && sid.startsWith("sec-"), `${w}: id must match key and start with sec-`);
   ok(str(s.title) && str(s.surface) && str(s.prompt), `${w}: needs title, surface and prompt`);
+  ok(SEC_SURFACES.includes(s.surface), `${w}: surface "${s.surface}" is not in the Security filter map (SURFACE_GROUP in js/app/security.js)`);
   ok(s.mechanism && str(s.mechanism.entry) && arr(s.mechanism.steps) && s.mechanism.steps.length >= 3 && s.mechanism.steps.every(str) && str(s.mechanism.goal), `${w}: mechanism incomplete`);
-  ok(s.impact && arr(s.impact.blastRadius) && s.impact.blastRadius.length >= 2 && arr(s.impact.signals) && s.impact.signals.length >= 2, `${w}: impact incomplete`);
+  ok(s.impact && arr(s.impact.blastRadius) && s.impact.blastRadius.length >= 2 && s.impact.blastRadius.every(str) && arr(s.impact.signals) && s.impact.signals.length >= 2 && s.impact.signals.every(str), `${w}: impact incomplete`);
   if (ok(s.stack && s.stack.picks && typeof s.stack.picks === "object", `${w}: stack.picks missing`)) {
     for (const [pk, pv] of Object.entries(s.stack.picks)) {
       if (ok(C.pickers[pk], `${w}: stack key "${pk}" is not a picker`)) {
@@ -686,25 +705,29 @@ for (const [sid, s] of Object.entries(C.securityScenarios || {})) {
     for (const t of s.stack.on || []) st.toggles[t] = true;
     for (const t of s.stack.off || []) st.toggles[t] = false;
     const warns = C.rules.filter((r) => r.level === "warn" && (r.tab === "infra" || r.tab === "system-design") && SE.matches(C, r.when, st)).map((r) => r.id);
-    ok(warns.length === 0, `${w}: hardened stack triggers warn rules: ${warns.join(", ")}`);
+    ok(warns.length === 0, `${w}: hardened stack triggers warn rules: ${warns.join(", ")} (scope: infra/system-design warns only — scenario stacks load Infrastructure picks, so Delivery-tab warns like push-creds are out of scope)`);
   }
   if (ok(arr(s.defenses) && s.defenses.length >= 3 && s.defenses.length <= 6, `${w}: needs 3-6 defenses`)) {
+    ok(new Set(s.defenses.map((df) => df.id)).size === s.defenses.length, `${w}: defense ids must be unique`);
     for (const df of s.defenses) { nodeExists(df.id, `${w} defenses`); ok(str(df.why), `${w}: defense ${df.id} needs why`); }
   }
   ok(arr(s.tradeoffs) && s.tradeoffs.length >= 2 && s.tradeoffs.length <= 4 && s.tradeoffs.every((t) => ["a", "b", "pickA", "pickB"].every((k) => str(t[k]))), `${w}: needs 2-4 tradeoffs`);
   ok(arr(s.bypasses) && s.bypasses.length >= 2 && s.bypasses.every((b) => str(b.title) && str(b.detail) && str(b.mitigation)), `${w}: needs 2+ bypasses`);
-  ok(arr(s.ladder) && s.ladder.length === 3 && SEC_LADDER.every((t, i) => s.ladder[i] && s.ladder[i].tier === t && arr(s.ladder[i].changes) && s.ladder[i].changes.length >= 2), `${w}: ladder needs Baseline, Defense in depth, Zero trust`);
+  ok(arr(s.ladder) && s.ladder.length === 3 && SEC_LADDER.every((t, i) => s.ladder[i] && s.ladder[i].tier === t && arr(s.ladder[i].changes) && s.ladder[i].changes.length >= 2 && s.ladder[i].changes.every(str)), `${w}: ladder needs Baseline, Defense in depth, Zero trust`);
   ok(C.securityDiagrams && C.securityDiagrams[sid], `${w}: needs a diagram in sec-diagrams.js`);
 }
 for (const [sid, d] of Object.entries(C.securityDiagrams || {})) {
   const w = `security diagram ${sid}`;
   if (!ok(C.securityScenarios && C.securityScenarios[sid], `${w}: no such security scenario`)) continue;
   ok(arr(d.flows) && d.flows.length >= 2, `${w}: needs attack and defended flows`);
+  ok(arr(d.flows) && d.flows[0] && d.flows[0].id === "attack" && d.flows[1] && d.flows[1].id === "defended", `${w}: first two flows must be attack then defended (got ${(d.flows || []).map((f) => f.id).join(", ")})`);
   validateStepDiagram(w, d);
 }
 const seenAttacks = new Set();
+const layerById = new Map(C.layers.map((l) => [l.id, l]));
 for (const [lid, list] of Object.entries(C.layerAttacks || {})) {
   ok(layerIds.has(lid), `layerAttacks: unknown layer "${lid}"`);
+  ok(["infra", "frontend", "delivery"].includes((layerById.get(lid) || {}).tab), `layerAttacks ${lid}: attack drawers render only on infra/frontend/delivery diagram bands`);
   ok(arr(list) && list.length >= 1, `layerAttacks ${lid}: needs non-empty array`);
   for (const a of list || []) {
     const w = `layerAttack ${lid}/${a.id}`;
@@ -716,20 +739,25 @@ for (const [lid, list] of Object.entries(C.layerAttacks || {})) {
     if (a.scenario !== undefined) ok(C.securityScenarios && C.securityScenarios[a.scenario], `${w}: unknown scenario "${a.scenario}"`);
   }
 }
+for (const [tab, lids] of Object.entries(SEC_ATTACK_LAYERS)) for (const lid of lids) ok(arr(C.layerAttacks && C.layerAttacks[lid]) && C.layerAttacks[lid].length >= 1, `layerAttacks: ${tab} layer "${lid}" has no attack vectors (update SEC_ATTACK_LAYERS in check.mjs if that is intentional)`);
 if (ok(arr(C.hardening) && C.hardening.length >= 18, "hardening: C.hardening (18+) needed")) {
   const seenH = new Set();
   for (const r of C.hardening) {
     const w = `hardening ${r.id}`;
     ok(str(r.id) && !seenH.has(r.id), `${w}: missing or duplicate id`); seenH.add(r.id);
-    ok(str(r.layer) && SEC_TIERS.includes(r.tier) && str(r.label) && str(r.why), `${w}: needs layer, tier, label, why`);
+    ok(SEC_HARDENING_LAYERS.includes(r.layer) && SEC_TIERS.includes(r.tier) && str(r.label) && str(r.why), `${w}: needs a known layer (HARDENING_LAYERS in js/app/widgets-sec.js), tier, label, why`);
     ok(arr(r.nodes) && r.nodes.length >= 1, `${w}: needs nodes[]`);
     for (const n of r.nodes || []) nodeExists(n, w);
     for (const k of ["pass", "fail"]) if (r[k] !== undefined) [].concat(r[k]).forEach((c) => checkCond(c, `${w} ${k}`));
     if (r.when !== undefined) checkCond(r.when, `${w} when`);
   }
+  for (const l of SEC_HARDENING_LAYERS) ok(C.hardening.some((r) => r.layer === l), `hardening: no items for layer "${l}" (the widget renders only these six layers)`);
+  ok(SEC_HARDENING_LAYERS.every((l) => C.hardening.some((r) => r.layer === l && r.tier === "baseline")), "hardening: every layer needs a baseline item");
   const st = SE.defaultStack(C);
   const badH = C.hardening.filter((r) => r.tier === "baseline" && SE.matches(C, r.when, st) && r.fail && [].concat(r.fail).some((c) => SE.matches(C, c, st))).map((r) => r.id);
   ok(badH.length === 0, `hardening: default stack fails baseline items ${badH.join(", ")}`);
+  const badPass = C.hardening.filter((r) => r.tier === "baseline" && !r.fail && r.pass && (!r.when || SE.matches(C, r.when, st)) && ![].concat(r.pass).some((c) => SE.matches(C, c, st))).map((r) => r.id);
+  ok(badPass.length === 0, `hardening: default stack does not pass baseline pass-only items ${badPass.join(", ")}`);
 }
 
 // ---------- delivery widget data and scenarios ----------
@@ -804,6 +832,10 @@ if (C.flows.delivery) {
   const have = new Set(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "INDEX.md").map((f) => f.slice(0, -3)) : []);
   for (const id of want) ok(have.has(id), `audio: no source pack audio/sources/${id}.md (run node tools/audio-sources.mjs)`);
   for (const id of have) ok(want.has(id), `audio: source pack ${id}.md has no Listen button`);
+  try {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "tools/audio-sources.mjs"), "--check"], { encoding: "utf8" });
+    ok(r.status === 0, `audio: source packs are stale — run node tools/audio-sources.mjs (${String(r.stderr || r.stdout || "").trim().split("\n").slice(0, 4).join("; ")})`);
+  } catch (e) { ok(false, `audio: freshness check threw: ${e.message}`); }
 }
 
 // ---------- spec export ----------

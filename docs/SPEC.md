@@ -8,11 +8,13 @@ Staff-level cloud platform and frontend engineer, and a skilled visual educator.
 
 ## Task
 
-Build "Stack Explorer", a local HTML page with four tabs (the fourth, Delivery, was added later; see "Delivery tab scope"):
+Build "Stack Explorer", a local HTML page with five tabs (Delivery and then Security were added later; see their scope sections):
 
 1. **Infrastructure**: shows how a request travels through a modern AWS architecture, from a client device down to the databases and back. The user picks a stack by cycling options at each layer.
 2. **System design** (`#system-design`): maps the classic system design questions onto that same stack and its building blocks.
 3. **Frontend** (`#frontend`): shows the end-to-end frontend lifecycle—from build/bundle to edge delivery, the browser rendering engine (DOM/CSSOM/Layout/Paint/Composite), runtime/state, and backend bridge—driven by different client personas (Human, SEO Bot, DDoS Bot, Browser AI Agent).
+4. **Delivery** (`#delivery`): follows a code change from laptop to production.
+5. **Security** (`#security`): walks through how each classic attack enters the stack and how layered controls stop it, plus per-layer attack vectors on the other tabs and a whole-system hardening blueprint scored against the current stack.
 
 It succeeds when a developer can:
 - watch a request hit every component on the way in and return on its own lane, with expected HTTP status codes and common error codes visible on the edges;
@@ -128,7 +130,7 @@ Interactive widgets on this tab:
 - Bloom filter: a 32-bit filter with 3 hashes; add and check names, see "definitely not" vs "probably yes" and real false positives as it fills.
 - Leader election: five servers with majority votes; stop the leader or a follower, or split the network 2 | 3.
 - Backpressure: producers faster than consumers, an unbounded queue vs a bounded one that rejects with 429.
-All simulations are deterministic pure functions (`App.capOutcome`, `App.breakerSim`, `App.retrySim`, `App.kafkaAssign`, `App.bloomBits`, `App.raftStep`, `App.backpressureSim`) and draw static results, so Motion off changes nothing.
+All simulations are deterministic pure functions (`App.capOutcome`, `App.breakerSim`, `App.retrySim`, `App.kafkaAssign`, `App.bloomBits`, `App.raftStep`, `App.backpressureSim`) and draw static results, so Motion off changes nothing. The Security simulators follow the same rule (`App.ddosSim`, `App.browserDefenseSim`, `App.hardeningScore`).
 
 ## Frontend tab scope
 
@@ -174,13 +176,23 @@ A fourth tab, reachable at `#delivery` (`tab: "delivery"`): the developer lifecy
 - Widgets: branching strategies drawn as commit graphs, a Changesets calculator (highest bump per package wins, changelog preview), a rollout simulator (good vs bad version, traffic exposed before rollback), and feature flag targeting (staff rule, stable percentage buckets, countries, kill switch).
 - Every Delivery node's section 7 is "Ecosystem / tools and standards" (`standard`), as on the Frontend tab.
 
+## Security tab scope
+
+A fifth tab, reachable at `#security` (`tab: "security"`, layer `sec-blocks`): how attackers target each layer and how defenses stop them, on the same engine and catalog.
+
+- **Attack & defense walkthroughs**: eight scenario cards (DDoS, XSS, CSRF & session hijacking, SQL/NoSQL injection, credential stuffing & JWT forgery, SSRF & cloud metadata theft, BOLA/IDOR, supply-chain & CI secret leaks), filterable by surface (Edge & Network, Frontend, Auth & API, Cloud & Delivery). Each card has a stepped Attack vs Defended architecture diagram (the same step-diagram engine as System Design, flows in that order), then: how the attack works (entry, steps, attacker goal), blast radius & signals, the hardened stack, defenses used, defense trade-offs, how attackers bypass naive fixes, and a hardening ladder (Baseline → Defense in depth → Zero trust).
+- **Load hardened stack**: applies the scenario's Infrastructure picks and on/off toggles to the current stack, switches to the Infrastructure tab and announces it. `check.mjs` requires the loaded stack to trigger no infra/system-design warn rules (Delivery-tab warns are out of scope: scenario stacks carry Infrastructure picks only).
+- **Per-layer attack vectors**: every diagram band on Infrastructure, Frontend and Delivery carries an "Attack vectors at this layer" drawer (`CATALOG.layerAttacks`): how attackers try it, how to prevent it, defense buttons that open explainers, a "Walk through in Security →" deep-link, and an *Exposed in current stack* flag/badge only when a modelled condition (`exposedWhen`) matches the picked stack. Config-only risks the picks do not model carry no `exposedWhen`, so the drawer never falsely flags or falsely reassures.
+- **Security building blocks & controls**: the `sec-blocks` patterns (defense in depth, zero trust, least privilege, CSP, CSRF protection, CORS/Same-Origin Policy, parameterized queries, object-level authorization, SSRF/IMDSv2 defense, DDoS mitigation) plus key controls from other tabs, each opening the same seven-section modal. Security nodes carry `standard`, so their section 7 is "Security standards and cloud controls".
+- **Widgets**: a DDoS funnel (vector, attack volume, Shield/CDN/WAF/autoscale toggles → what reaches origin), a browser-defense sandbox (attack pick plus only the controls that can affect it: encoding, CSP, cookie flags, CSRF token; cookie containment is drawn as *Contained*, not as a terminal block), and a whole-system hardening blueprint (`CATALOG.hardening`, 24 items over six layers) scored against the live stack with readiness semantics (✓ modelled pass, ✗ modelled exposure, ○ set up alongside) plus an "Apply hardened stack defaults" button. A `pass` list is *any* match; conjunctions are one condition object with all keys.
+
 ## System design architecture diagrams
 
 Every question card opens with an architecture diagram: up to 15 boxes on a 5 × 3 grid and two flows (for example "Create a short link" and "Follow a short link"). Previous / Next / Play step through numbered arrows; the current step and its two boxes light up, done steps stay tinted. Play becomes Stop while running and announces each step. Geometry comes from `SE.diagramLayout` (engine), which bends arrows around boxes and gives repeated pairs separate lanes; `check.mjs` fails any layout with a hidden arrow or number. A numbered text list mirrors the diagram and is the accessible version; Play is hidden with motion off. Boxes that match catalog nodes are listed as "Explain a box" buttons that open the explainer.
 
 ## Audio overviews
 
-A 🎧 Listen button on every tab title, band and System design question plays `audio/<id>.(m4a|mp3|wav)`: NotebookLM Audio Overviews made from the source packs in `audio/sources/` (`node tools/audio-sources.mjs`). Nothing loads until pressed; a missing file says "Audio not added yet". One audio plays at a time. Audio files are git-ignored by default.
+A 🎧 Listen button on every tab title, band, System design question and Security walkthrough plays `audio/<id>.(m4a|mp3|wav)`: NotebookLM Audio Overviews made from the source packs in `audio/sources/` (`node tools/audio-sources.mjs`). Nothing loads until pressed; a missing file says "Audio not added yet". One audio plays at a time. Audio files are git-ignored by default.
 
 ## Interaction design
 
@@ -191,7 +203,7 @@ A 🎧 Listen button on every tab title, band and System design question plays `
   4. How it connects (upstream and downstream, as clickable links).
   5. Config example (YAML, JSON, or code excerpt as a collapsible, color-coded tree).
   6. Gotchas (including common HTTP/runtime error modes).
-  7. GCP equivalent (on Infra/System Design) or Ecosystem/Browser Standard note (on Frontend).
+  7. GCP equivalent (on Infra/System Design), Ecosystem/Browser Standard note (on Frontend), Ecosystem / tools and standards (on Delivery), or Security standards and cloud controls (on Security).
 - Modal behavior:
   - Esc closes it, focus is trapped, and focus returns to the opener.
   - If the opener was re-rendered, focus falls back through a chain: the element with the same focus key, the diagram chip, the owning picker, the band heading.
@@ -222,7 +234,7 @@ Rendering code reads every piece of content from `window.CATALOG`, so adding a c
 ## Tests
 
 - `check.mjs` (Node) loads the catalog and asserts required fields, that every link and condition resolves, the route `egress` and `statuses` values, that `pathNote` implies `inPath: false`, and that there are no real-looking secrets. Run after every phase.
-- Browser behavior suites (agent-browser) assert the route, return lane, status pills, parallel lanes, persona switching, DNS behavior, hover trace, optional switches, focus restoration, every modal's seven sections, the widgets, the spec JSON, and no console errors.
+- Browser behavior suites (agent-browser) assert the route, return lane, status pills, parallel lanes, persona switching, DNS behavior, hover trace, optional switches, focus restoration, every modal's seven sections, the widgets (including Security diagram playback, per-layer threat drawers and the hardening blueprint), the spec JSON, and no console errors.
 - Take screenshots and look at them. Coordinates that test correctly can still render wrong.
 
 ## Review questions
@@ -243,6 +255,7 @@ Rendering code reads every piece of content from `window.CATALOG`, so adding a c
 - The real-time picker visibly changes the client-to-server animation. The DataLoader switch visibly collapses duplicate calls into one.
 - The cloud toggle swaps every Infra component to its GCP equivalent.
 - Every question card's "Load this stack" applies its stack on the Infrastructure tab. All system design and frontend widgets work, and all widgets and routes work per the Flow reduced-motion rules.
+- Every Security walkthrough steps its Attack and Defended diagrams (Play/Stop, motion-off hides Play, closing the card or switching tab stops playback), its "Load hardened stack" applies without triggering warn rules, and per-layer attack drawers flag only modelled exposure and deep-link with focus to the walkthrough summary.
 - On the Frontend tab, switching between Human, SEO Bot, DDoS Bot, and Browser AI Agent visibly changes the route and turnaround behavior; DOM and CSSOM animate in parallel and converge at Render Tree.
 - Export spec produces valid JSON describing the current selection.
 - check.mjs passes with 0 failures, and its output is shown. The browser suites pass.

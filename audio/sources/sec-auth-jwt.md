@@ -13,7 +13,7 @@ Stop automated password-stuffing bots and token tampering using a managed identi
 ### How the attack works
 **Entry:** Attackers replay leaked username/password lists at /login or submit tampered Bearer tokens to protected APIs.
 - Botnets spray credential pairs breached from other websites across login and password-reset endpoints.
-- If passwords use weak hashing or no rate-limit/lockout exists, valid accounts are discovered silently.
+- If login lacks rate-limiting/lockout and MFA, users who reuse breached passwords are taken over silently (password hashing strength only matters later, if the database itself leaks).
 - On token APIs, poorly coded verifiers accept alg: 'none', wrong keys, or expired tokens without signature checks.
 
 **Attacker goal:** Take over user accounts, mint forged admin tokens, or replay stolen tokens indefinitely.
@@ -34,6 +34,7 @@ Signals & HTTP codes:
 - Real-time pattern: Short polling
 - Identity provider: Amazon Cognito
 - Load balancer / API entry: Application Load Balancer
+- Where TLS ends: TLS all the way to the app
 - Middle layer: Backend for Frontend (BFF)
 - Compute: ECS on Fargate
 - Architecture style: Monolith
@@ -43,6 +44,8 @@ Signals & HTTP codes:
 - Database: Aurora / RDS for PostgreSQL
 - Connection pooling: Amazon RDS Proxy
 - High availability: Multi-AZ (active-passive)
+- CloudFront: on
+- WAF: on
 
 Cognito provides battle-tested password hashing, MFA, and compromised-credential checks, WAF enforces tight per-route login rate limits, and the BFF strictly validates asymmetric JWT signatures (iss, aud, exp, alg).
 
@@ -54,17 +57,16 @@ Cognito provides battle-tested password hashing, MFA, and compromised-credential
 ### Flow: Defended path (hardened)
 1. Stuffing / JWT → WAF auth limit: WAF throttles high-velocity POST bursts hitting /login with 429 Too Many Requests
 2. WAF auth limit → Cognito + MFA: Cognito flags compromised passwords, slows retries, and requires MFA / Passkeys
-3. Cognito + MFA → Secrets / KMS: Only Cognito's asymmetric private key signs valid short-lived JWT tokens
+3. Cognito + MFA → Managed JWKS: Cognito manages asymmetric RS256 keys internally and publishes the public keys as a JWKS endpoint that verifiers fetch (no signing secret leaves the IdP)
 4. Stuffing / JWT → BFF / JWT check: Tampered alg:none or HS256 JWT reaches the BFF/gateway authorization check
 5. BFF / JWT check → Stuffing / JWT: Pinned RS256 JWKS verification rejects bad signature, iss, aud, or expired tokens with 401
 6. BFF / JWT check → Protected API: Only cryptographically verified caller claims pass through to backend services
 
 ### Defenses used
-- **Amazon Cognito:** Handles Argon2/bcrypt hashing, MFA, risk-based lockouts, and signed RS256 OIDC tokens automatically.
+- **Amazon Cognito:** Handles managed password hashing, MFA, risk-based lockouts, and signed RS256 OIDC tokens automatically.
 - **JSON Web Token (JWT):** Explains the three token segments and why signature, iss, aud, and exp verification are mandatory.
 - **User-to-service auth (OAuth 2.0 / OIDC):** Validates Bearer JWTs against the IdP's JWKS public keys on every call.
 - **AWS WAF:** Applies stricter rate-based rules specifically targeting /login and /oauth/token.
-- **AWS Secrets Manager:** Stores and rotates signing secrets and OAuth client credentials outside code.
 
 ### Defense trade-offs
 - **Stateless short-lived JWT (5–15 min) vs Stateful opaque session in Valkey.** Pick Stateless short-lived JWT (5–15 min): When downstream microservices verify user claims locally without a central DB hop. Pick Stateful opaque session in Valkey: When instant global logout and server-side revocation matter more than skipping a Valkey lookup.

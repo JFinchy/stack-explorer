@@ -34,6 +34,7 @@ Signals & HTTP codes:
 - Real-time pattern: Short polling
 - Identity provider: Amazon Cognito
 - Load balancer / API entry: Application Load Balancer
+- Where TLS ends: TLS ends at the load balancer
 - Middle layer: Backend for Frontend (BFF)
 - Compute: ECS on Fargate
 - Architecture style: Monolith
@@ -43,6 +44,8 @@ Signals & HTTP codes:
 - Database: Aurora / RDS for PostgreSQL
 - Connection pooling: Amazon RDS Proxy
 - High availability: Multi-AZ (active-passive)
+- CloudFront: on
+- WAF: on
 
 WAF catches common automated probes at the edge, while parameterized queries inside Fargate, least-privilege IAM/DB roles through RDS Proxy, and Aurora keep untrusted inputs strictly separated from query structure.
 
@@ -68,7 +71,7 @@ WAF catches common automated probes at the edge, while parameterized queries ins
 
 ### Defense trade-offs
 - **Parameterized raw SQL vs Strict ORM / query builder.** Pick Parameterized raw SQL: When you need predictable plans on complex queries—just keep every dynamic value in $1, $2 parameters. Pick Strict ORM / query builder: For CRUD endpoints so default methods auto-bind values (still avoid raw/unsafe escape hatches).
-- **Rely on WAF rules vs Fix every query in app code.** Pick Rely on WAF rules: Only as short-lived virtual patching during an incident. Pick Fix every query in app code: Always: encoding tricks easily bypass WAF regexes, whereas prepared statements are mathematically immune.
+- **Rely on WAF rules vs Fix every query in app code.** Pick Rely on WAF rules: Only as short-lived virtual patching during an incident. Pick Fix every query in app code: Always: encoding tricks easily bypass WAF regexes, whereas bound parameters remove value-injection (dynamic identifiers still need allowlists).
 
 ### Bypass modes & real fixes
 - **Concatenated ORDER BY, column, or table names.** SQL bind parameters only hold values, so developers sometimes fall back to string interpolation for ?sort=price. Real fix: Map dynamic sort keys and columns through an explicit fixed dictionary allowlist on the server.

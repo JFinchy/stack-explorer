@@ -98,6 +98,7 @@
   }
 
   App.renderSecurity = function (panel) {
+    if (App.stopStepDiagrams) App.stopStepDiagrams();
     var ws = App.state.widget;
     var filter = ws["sec:filter"] || "all";
     var allScenarios = ORDER.filter(function (id) { return C.securityScenarios[id]; })
@@ -152,7 +153,7 @@
             return h("button.chip.kind-" + n.kind, {
               type: "button", "data-node": id, "data-focus-key": "sec-block:" + id,
               onclick: function (e) { App.Modal.open(id, { opener: e.currentTarget, layer: n.layer }); }
-            }, h("span.chip-icon", { "aria-hidden": "true" }, n.icon), h("span.chip-text", null, h("span.chip-name", null, n.name)));
+            }, h("span.chip-icon", { "aria-hidden": "true" }, n.icon), h("span.chip-text", null, h("span.chip-name", null, App.nodeName(id))));
           })))));
     });
   };

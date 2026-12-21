@@ -92,14 +92,14 @@
       stack: {
         picks: { client: "client-spa", realtime: "rt-short-polling", idp: "cognito", lb: "alb", "tls-mode": "tls-end-to-end", middle: "bff", compute: "ecs-fargate", arch: "monolith", state: "stateless", queue: "sqs", cache: "elasticache-valkey", db: "aurora-postgres", pooling: "rds-proxy", ha: "ha-multi-az" },
         on: ["cloudfront", "waf"], off: [],
-        why: "Keeping tokens out of browser JavaScript via a BFF and HttpOnly cookies removes the highest-value target, while strict edge security headers (CSP) and framework auto-escaping stop injected scripts from parsing or exfiltrating."
+        why: "Keeping tokens out of browser JavaScript via a BFF and HttpOnly cookies removes the highest-value target, while strict edge security headers (CSP) and framework auto-escaping stop injected scripts from executing or exfiltrating data."
       },
       defenses: [
         { id: "csp-policy", why: "Stops inline scripts and unknown external script URLs from executing even if an injection bug slips into the HTML." },
         { id: "security-headers", why: "Delivers Content-Security-Policy and X-Content-Type-Options: nosniff consistently from the edge." },
         { id: "auth-cookies", why: "Marks session cookies HttpOnly so injected JavaScript cannot read or exfiltrate session identifiers." },
         { id: "bff", why: "Keeps OAuth access and refresh tokens server-side rather than storing them in web Storage." },
-        { id: "fe-waf", why: "Provides a coarse outer filter blocking common automated XSS probing payloads." }
+        { id: "waf", why: "Provides a coarse outer filter blocking common automated XSS probing payloads." }
       ],
       tradeoffs: [
         { a: "Strict nonce-based CSP", b: "Static CDN HTML caching", pickA: "When SSR or edge middleware can stamp a fresh cryptographic nonce per response.", pickB: "When serving purely static SPA HTML: use hash-based CSP or strict 'self' bundles with zero inline script." },
@@ -224,7 +224,7 @@
       ],
       tradeoffs: [
         { a: "Parameterized raw SQL", b: "Strict ORM / query builder", pickA: "When you need predictable plans on complex queries—just keep every dynamic value in $1, $2 parameters.", pickB: "For CRUD endpoints so default methods auto-bind values (still avoid raw/unsafe escape hatches)." },
-        { a: "Rely on WAF rules", b: "Fix every query in app code", pickA: "Only as short-lived virtual patching during an incident.", pickB: "Always: encoding tricks easily bypass WAF regexes, whereas prepared statements are mathematically immune." }
+        { a: "Rely on WAF rules", b: "Fix every query in app code", pickA: "Only as short-lived virtual patching during an incident.", pickB: "Always: encoding tricks easily bypass WAF regexes, whereas bound parameters remove value-injection (dynamic identifiers still need allowlists)." }
       ],
       bypasses: [
         {
@@ -254,7 +254,7 @@
         entry: "Attackers replay leaked username/password lists at /login or submit tampered Bearer tokens to protected APIs.",
         steps: [
           "Botnets spray credential pairs breached from other websites across login and password-reset endpoints.",
-          "If passwords use weak hashing or no rate-limit/lockout exists, valid accounts are discovered silently.",
+          "If login lacks rate-limiting/lockout and MFA, users who reuse breached passwords are taken over silently (password hashing strength only matters later, if the database itself leaks).",
           "On token APIs, poorly coded verifiers accept alg: 'none', wrong keys, or expired tokens without signature checks."
         ],
         goal: "Take over user accounts, mint forged admin tokens, or replay stolen tokens indefinitely."
@@ -280,8 +280,7 @@
         { id: "cognito", why: "Handles managed password hashing, MFA, risk-based lockouts, and signed RS256 OIDC tokens automatically." },
         { id: "jwt", why: "Explains the three token segments and why signature, iss, aud, and exp verification are mandatory." },
         { id: "user-token-auth", why: "Validates Bearer JWTs against the IdP's JWKS public keys on every call." },
-        { id: "waf", why: "Applies stricter rate-based rules specifically targeting /login and /oauth/token." },
-        { id: "secrets-manager", why: "Stores and rotates signing secrets and OAuth client credentials outside code." }
+        { id: "waf", why: "Applies stricter rate-based rules specifically targeting /login and /oauth/token." }
       ],
       tradeoffs: [
         { a: "Stateless short-lived JWT (5–15 min)", b: "Stateful opaque session in Valkey", pickA: "When downstream microservices verify user claims locally without a central DB hop.", pickB: "When instant global logout and server-side revocation matter more than skipping a Valkey lookup." },
@@ -328,17 +327,17 @@
         ],
         signals: [
           "GuardDuty alert: UnauthorizedAccess:IAMUser/InstanceCredentialExfiltration.OutsideAWS.",
-          "AWS DNS Firewall / Network Firewall blocked-domain logs querying internal or raw IP targets.",
+          "DNS Firewall logs for internal or unapproved domain lookups, and Network Firewall/flow logs for raw-IP egress attempts (DNS Firewall never sees IP literals).",
           "Unexpected 400/401 responses on 169.254.169.254 when IMDSv2 rejects headerless GETs."
         ]
       },
       stack: {
         picks: { client: "client-spa", realtime: "rt-short-polling", idp: "cognito", lb: "alb", "tls-mode": "tls-end-to-end", middle: "bff", compute: "eks", arch: "microservices", state: "stateless", queue: "sqs", cache: "elasticache-valkey", db: "aurora-postgres", pooling: "rds-proxy", ha: "ha-multi-az", "k8s-nodes": "karpenter", mesh: "mesh-istio-ambient" },
         on: ["cloudfront", "waf"], off: [],
-        why: "EKS with Pod Identity (and IMDS blocked from pods), Karpenter nodes enforcing IMDSv2, Istio Ambient mTLS, and egress/DNS firewalls cut off both metadata theft and internal VPC pivoting."
+        why: "Run the fetch workers on EKS with Pod Identity so each gets its own minimal IAM role instead of the node role, require IMDSv2 with a hop limit of 1 in the node configuration, and cut off VPC pivoting with DNS/Network Firewall egress filtering plus NetworkPolicies that deny the metadata address. (The node-provisioning and mesh picks below are the surrounding cluster choices, not what stops SSRF.)"
       },
       defenses: [
-        { id: "ssrf-egress-controls", why: "Enforces IMDSv2, blocks RFC1918/link-local IPs after DNS resolution, and disables open redirects." },
+        { id: "ssrf-egress-controls", why: "Enforces IMDSv2, blocks RFC1918/link-local IPs after DNS resolution, and disables automatic redirects." },
         { id: "network-firewall", why: "Inspects and blocks unauthorized outbound connections from private subnets." },
         { id: "dns-firewall", why: "Blocks lookups to unapproved domains or DNS-tunneling destinations at the VPC resolver." },
         { id: "pod-identity", why: "Grants each Kubernetes service account its own minimal IAM role instead of letting pods use the node role." },
@@ -361,9 +360,9 @@
         }
       ],
       ladder: [
-        { tier: "Baseline", changes: ["Require IMDSv2 (HttpTokens=required, hop limit 1) across all instances", "Reject non-HTTPS/HTTP schemes and private/link-local IPs", "Disable automatic redirects on user-triggered HTTP fetches"] },
+        { tier: "Baseline", changes: ["Require IMDSv2 (HttpTokens=required, hop limit 1) across all instances", "Reject non-http(s) schemes and private/link-local IPs", "Disable automatic redirects on user-triggered HTTP fetches"] },
         { tier: "Defense in depth", changes: ["Run user-URL fetchers through a dedicated DNS/IP-pinned proxy with zero IAM permissions", "Add VPC DNS Firewall and Network Firewall egress filtering", "Use EKS Pod Identity + NetworkPolicy blocking 169.254.169.254"] },
-        { tier: "Zero trust", changes: ["Enable GuardDuty credential-exfiltration alerts with automated session revocation", "Enforce mTLS across internal services so raw TCP SSRF cannot call private endpoints"] }
+        { tier: "Zero trust", changes: ["Enable GuardDuty credential-exfiltration alerts with automated session revocation", "Give every workload its own identity and authorize destinations per identity (mTLS proves who is calling; authorization policy decides which internal endpoints it may reach)"] }
       ]
     },
 

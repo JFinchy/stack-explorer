@@ -267,7 +267,7 @@
       st.step = 0; update(null); say(0);
       ui.play.textContent = "■ Stop"; ui.play.setAttribute("aria-pressed", "true");
       function tick() {
-        if (!playing || !document.body.contains(wrap) || App.state.tab !== tabId || st.step >= f.steps.length - 1) { stop(); return; }
+        if (!playing || !document.body.contains(wrap) || (wrap.closest && wrap.closest("details:not([open])")) || App.state.tab !== tabId || st.step >= f.steps.length - 1) { stop(); return; }
         st.step++; update(null); say(st.step);
         if (st.step >= f.steps.length - 1) { stop(); return; }
         timer = setTimeout(tick, 2200);

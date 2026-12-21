@@ -34,6 +34,7 @@ Signals & HTTP codes:
 - Real-time pattern: Short polling
 - Identity provider: Amazon Cognito
 - Load balancer / API entry: Application Load Balancer
+- Where TLS ends: TLS ends at the load balancer
 - Middle layer: Direct to service (no middle layer)
 - Compute: ECS on Fargate
 - Architecture style: Monolith
@@ -43,6 +44,8 @@ Signals & HTTP codes:
 - Database: Aurora / RDS for PostgreSQL
 - Connection pooling: Amazon RDS Proxy
 - High availability: Multi-AZ (active-passive)
+- CloudFront: on
+- WAF: on
 
 AWS Shield drops volumetric L3/L4 floods at anycast PoPs, CloudFront absorbs cacheable bursts and shields the origin IP, WAF rate-based rules drop L7 bot floods with 429 before your ALB, and Valkey + RDS Proxy prevent origin spikes from exhausting Aurora.
 
