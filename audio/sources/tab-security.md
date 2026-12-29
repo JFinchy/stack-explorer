@@ -7,6 +7,7 @@
 ## The Security tab at a glance
 
 - **Security building blocks:** Reusable defense patterns that block or contain attacks across edge, browser, backend and delivery.
+- **Secrets management:** How applications get passwords and API keys without keeping them: storage, identity, temporary credentials and delivery.
 
 Each walkthrough examines how an attack enters the stack, what breaks, how hardened controls mitigate it step by step, bypasses to watch for, and a progressive hardening ladder.
 

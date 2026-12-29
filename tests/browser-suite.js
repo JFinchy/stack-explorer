@@ -441,7 +441,7 @@
       if ($('#stack-summary [data-pick="compute"]').textContent !== App.nodeName(q.stack.picks.compute)) bad.push(qid + ": summary");
     });
     ok(!bad.length, bad.slice(0, 6).join("; "));
-    eq(location.hash, "", "on the Infrastructure tab");
+    eq(location.hash, "#infrastructure", "on the Infrastructure tab");
     return wait(120).then(function () { ok(/Loaded the stack for/.test(announced()), "announced"); });
   });
 
@@ -763,8 +763,8 @@
   T("sd-diagram", "Listen buttons exist for every tab, band and question", function () {
     reset();
     var ids = {};
-    ["infra", "system-design", "frontend", "delivery", "security"].forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
-    eq(Object.keys(ids).length, 57, "57 distinct audio ids (the Kubernetes band shows only with EKS; Security adds tab + blocks + 8 scenarios)");
+    C.tabs.map(function (t) { return t.id; }).forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
+    eq(Object.keys(ids).length, 76, "76 distinct audio ids (Start here adds 8, AI 10, Security secrets 1; the Kubernetes band shows only with EKS; Security adds tab + blocks + 8 scenarios)");
     ok(ids["tab-delivery"] && ids["infra-clients"] && ids["infra-private-access"] && ids["fe-connection"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
     ok(ids["tab-security"] && ids["sec-sec-blocks"] && ids["sec-xss"] && ids["sec-ssrf-imds"] && ids["sec-supply-chain"], "security ids present");
     ok(!ids["infra-realtime"], "real-time shares the Clients audio");
@@ -1224,6 +1224,96 @@
     $('[data-focus-key="ha-tier:zero-trust"]', $("#panel-security")).click();
     eq($('[data-ha="summary"]', $("#panel-security")).getAttribute("data-fails"), "2", "zero-trust EKS/mesh items fail on the ECS stack until EKS+mesh are picked");
     eq($('[data-ha-item="h-net-zero-trust"]', $("#panel-security")).getAttribute("data-status"), "fail", "NetworkPolicy zero-trust item needs EKS and a mesh, not TLS alone");
+  });
+
+  // ======================= START HERE AND AI =======================
+  T("learn", "Start here is first and its big picture steps through three stages", function () {
+    reset(); App.switchTab("start");
+    eq(C.tabs[0].id, "start", "first tab");
+    eq(location.hash, "", "landing address");
+    var P = $("#panel-start");
+    eq($$(".tab-diagram .mini-tabs button", P).length, 3, "three flows");
+    ok($(".tab-diagram svg.sd-svg", P), "diagram drawn");
+    ok($$(".tab-diagram .sd-steps li", P).length >= 3, "numbered steps");
+    ok($("#cloud-toggle").hidden, "cloud toggle hidden");
+    $('[data-jump="frontend"]', P).click();
+    eq(App.state.tab, "frontend", "jump link switches tab");
+  });
+
+  T("learn", "need explorer and bit view react", function () {
+    reset(); App.switchTab("start");
+    var P = $("#panel-start");
+    $$("details.widget", P).forEach(function (d) { d.open = true; });
+    $('[data-focus-key="need:near"]', P).click();
+    ok(/Geo index|Geospatial/.test($('[data-need="result"]', P).textContent), "near me -> geo index");
+    eq(App.utf8Bits("A")[0].bits, "01000001", "bits of A");
+    eq(App.utf8Bits("é").length, 2, "é is two bytes");
+  });
+
+  T("learn", "AI tab: surfaces, model access, scenarios and overview diagram", function () {
+    reset(); App.switchTab("ai");
+    var v = App.views.ai; v.pause();
+    var P = $("#panel-ai");
+    ok($(".tab-diagram svg.sd-svg", P), "path diagram drawn");
+    eq($$(".tab-diagram .sd-diag .mini-tabs button", P).length, 3, "desktop, terminal, remote");
+    ["ai-direct", "ai-bedrock", "ai-vercel", "ai-openrouter", "ai-litellm"].forEach(function (id) {
+      App.setPick("ai-access", id);
+      ok(v.plan.forward.some(function (h) { return h.node === id; }), id + " is on the route");
+    });
+    App.setPick("ai-surface", "ai-remote");
+    eq(v.plan.origin, "ai-remote", "origin follows the surface");
+    eq($('.tab-diagram .sd-diag .mini-tabs [aria-pressed="true"]', $("#panel-ai")).textContent, "Remote agent", "picture follows the surface");
+    App.state.scenarios.ai = "throttled"; App.emit({ type: "scenario" });
+    ok(/429/.test(v.plan.turnaround.status), "throttled turns back with 429");
+    for (var i = 1; i <= 10; i++) ok(Object.keys(C.nodes).some(function (id) { return C.nodes[id].tab === "ai" && C.nodes[id].name.indexOf(i + ". ") === 0; }), "eval concept " + i);
+  });
+
+  T("learn", "retrieval metrics and Elo compute correctly", function () {
+    var m = App.retrievalMetrics([false, true, false, true], 4, 2);
+    eq(m.hit, 1, "hit"); eq(m.recall, 1, "recall"); eq(m.precision, 0.5, "precision"); eq(m.mrr, 0.5, "mrr");
+    eq(m.ndcg.toFixed(3), "0.651", "ndcg");
+    eq(App.retrievalMetrics([false, false], 2, 0).ndcg, 0, "nothing relevant");
+    eq(App.eloUpdate(1500, 1500, 1, 32).a, 1516, "even match win");
+    reset(); App.switchTab("ai");
+    var P = $("#panel-ai");
+    $$("details.widget", P).forEach(function (d) { d.open = true; });
+    eq($$(".bench-list dt", P).length, 6, "six benchmarks");
+    $('[data-focus-key="elo:first"]', P).click();
+    eq($('[data-elo="table"] li', P).getAttribute("data-rating"), "1516", "winner leads");
+  });
+
+  T("learn", "choosing Google Cloud does not break tabs without cloud names", function () {
+    reset();
+    $('#cloud-toggle [data-cloud="gcp"]').click();
+    ["start", "frontend", "delivery", "ai"].forEach(function (t) { App.switchTab(t); ok($("#panel-" + t + " .band"), t + " still renders"); });
+    reset();
+  });
+
+  T("learn", "serving widgets and the inference picture", function () {
+    eq(App.batchRates(1).each, 30, "one request"); eq(App.batchRates(3).each, 20, "three requests"); eq(App.batchRates(3).total, 60, "total doubles");
+    eq(App.servingFit(70, 2, 80).gpus, 2, "70B at 16-bit needs two"); eq(App.servingFit(70, 1, 80).gpus, 1, "8-bit fits");
+    reset(); App.switchTab("ai");
+    var P = $("#panel-ai");
+    $$("details.widget", P).forEach(function (d) { d.open = true; });
+    $('[data-focus-key="fit:size:405"]', P).click();
+    eq($('[data-fit="result"]', P).getAttribute("data-gpus"), "11", "405B at 16-bit on 80 GB");
+    $('[data-picture="ai-inference"]', P).click();
+    eq($(".tab-diagram h2", $("#panel-ai")).textContent, "Inside the model service", "picture switched");
+    eq($$(".tab-diagram .sd-steps li", $("#panel-ai")).length, 8, "eight steps for one reply");
+    App.setPick("ai-surface", "ai-desktop");
+    eq($(".tab-diagram h2", $("#panel-ai")).textContent, "Three places to work with AI", "choosing where you work returns to that picture");
+    reset();
+  });
+
+  T("learn", "security tab teaches secrets management", function () {
+    reset(); App.switchTab("security");
+    var P = $("#panel-security");
+    ok($("#band-sec-secrets svg.sd-svg", P), "diagram drawn");
+    eq($$("#band-sec-secrets .mini-tabs button", P).length, 2, "two flows");
+    eq($$("#band-sec-secrets [data-node]", P).length, 9, "nine ideas");
+    $('#band-sec-secrets [data-node="sec-vault"]', P).click();
+    ok(App.Modal.isOpen(), "opens the explainer");
+    App.Modal.close();
   });
 
   window.__runSuite = function (groups) {

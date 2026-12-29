@@ -104,7 +104,7 @@
       id: "waf", tab: "infra", layer: "edge", kind: "component", optional: true,
       name: "AWS WAF", short: "WAF", icon: "🧱",
       plainEnglish: "A filter that reads each incoming web request and blocks the ones that look malicious, such as SQL injection or a flood from one IP address. It checks requests only, never your responses.",
-      whyItExists: "Application attacks look like ordinary HTTP, so network-level protection cannot see them. A web ACL applies ordered rules: AWS managed rule groups (SQL injection, cross-site scripting, known bad inputs, bot control), your own rules, and rate-based rules that cap requests per IP.",
+      whyItExists: "Application attacks look like ordinary HTTP, so network-level protection cannot see them. A web ACL applies ordered rules: AWS managed rule groups (SQL injection, cross-site scripting, known bad inputs, bot control), your own rules, and rate-based rules that cap requests per IP. Rules like these can miss an attack made of normal-looking requests that only shows as a pattern over time; Cloudflare's Autonomous WAF (a closed beta announced in December 2026) watches traffic over time and recommends rules for a person to approve: https://blog.cloudflare.com/autonomous-waf/",
       analogy: "A bouncer who reads each guest's request at the door and turns away anyone asking for something suspicious.",
       connects: { from: ["shield"].concat(CLIENTS), to: ["cloudfront", "alb", "api-gateway"] },
       config: {

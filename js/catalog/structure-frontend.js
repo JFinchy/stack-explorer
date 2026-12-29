@@ -48,7 +48,7 @@
         { spine: "layout" },
         { spine: "paint" },
         { spine: "composite" },
-        { spine: "event-loop", left: ["web-workers"], right: ["react-fiber"] },
+        { spine: "event-loop", left: ["web-workers", "webassembly"], right: ["react-fiber"] },
         { spine: "hydration" }
       ] },
     { id: "fe-runtime", tab: "frontend", title: "Runtime, UI and state",

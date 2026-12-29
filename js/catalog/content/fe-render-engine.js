@@ -556,6 +556,28 @@
       inPath: false, pathNote: "runs off the main thread"
     },
 
+    "webassembly": {
+      id: "webassembly", tab: "frontend", layer: "fe-engine", kind: "component",
+      name: "Wasm", short: "Wasm", icon: "⚙️",
+      plainEnglish: "WebAssembly (Wasm) is a compact, pre-compiled format that lets code written in Rust or C++ run in the browser, beside JavaScript and in the same security sandbox. It suits heavy number crunching, not building pages.",
+      whyItExists: "JavaScript is text that the engine has to parse and then optimize while it runs. Wasm arrives already compiled to a low-level form, so CPU-heavy work (codecs, image editing, cryptography, CAD, games) runs at a steadier speed, and existing native libraries can run on the web without a rewrite.",
+      analogy: "A specialist contractor: brought in for the heavy job with their own tools, while your usual staff (JavaScript) still deal with customers.",
+      connects: { from: ["event-loop", "web-workers"], to: ["web-workers", "event-loop"] },
+      config: {
+        format: "code", lang: "js", title: "Load a .wasm module inside a worker and call it",
+        value: "// image-worker.js: heavy work stays off the main thread\nconst imports = { env: { log: (n) => console.log(n) } };\nconst ready = WebAssembly.instantiateStreaming(\n  fetch(\"/resize.wasm\"),   // must be served as Content-Type: application/wasm\n  imports\n);\n\nself.onmessage = async ({ data }) => {\n  const { instance } = await ready;\n  const { memory, alloc, grayscale } = instance.exports;\n\n  // Wasm only sees its own linear memory: copy the pixels in, then out\n  const ptr = alloc(data.pixels.length);\n  new Uint8Array(memory.buffer, ptr, data.pixels.length).set(data.pixels);\n  grayscale(ptr, data.pixels.length);\n  self.postMessage(new Uint8Array(memory.buffer, ptr, data.pixels.length).slice());\n};\n\n// JavaScript vs Wasm\n// Use JavaScript: UI, DOM updates, fetching data, glue code\n// Use Wasm: hot loops you have measured, or a C/C++/Rust library you need\n// Costs: extra download and toolchain, copying at the boundary, harder debugging"
+      },
+      gotchas: [
+        "Wasm is not automatically faster. The engine already optimizes hot JavaScript well, and many small calls or string copies across the boundary can cancel the gain. Measure both.",
+        "instantiateStreaming rejects with a TypeError if the server does not send Content-Type: application/wasm, and a 404 on the .wasm file fails the same way.",
+        "A strict Content-Security-Policy blocks compilation with a CompileError unless script-src includes 'wasm-unsafe-eval'.",
+        "Wasm cannot touch the DOM directly; it goes through JavaScript. A long Wasm call on the main thread freezes the page and hurts INP, so run heavy work in a Web Worker.",
+        "Threads need SharedArrayBuffer, which only works on cross-origin isolated pages (COOP and COEP headers). Languages that bring their own runtime, such as Go or .NET, add a large download."
+      ],
+      standard: { name: "W3C WebAssembly specification", note: "Supported in all current major browsers. It also runs outside the browser, for example on some edge platforms and server runtimes." },
+      inPath: false, pathNote: "only on pages that ship a .wasm file"
+    },
+
     "accessibility-tree": {
       id: "accessibility-tree", tab: "frontend", layer: "fe-engine", kind: "component",
       name: "Accessibility tree", short: "A11y tree", icon: "♿",

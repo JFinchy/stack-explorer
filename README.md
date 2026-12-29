@@ -20,7 +20,11 @@ No build step, no server, no dependencies, no network calls. The page uses class
 
 ## What's inside
 
-### Infrastructure
+### Start here
+
+The landing tab: one picture of the whole system built up in three stages, then the journey from bits to a computer, a network, a server, scale, data structures and AI, with links into the other tabs.
+
+### Infrastructure (`#infrastructure`)
 
 An animated request flow through a modern AWS architecture, laid out top to bottom in the order a request meets each piece.
 
@@ -76,6 +80,12 @@ How a change reaches production: commit, branch and pull request, CI, versioning
 
 ![Delivery tab: commit graphs for each branching strategy beside the CI lanes](docs/screenshots/delivery.png)
 
+### AI (`#ai`)
+
+AI for developers: a desktop chat app, a terminal agent and a remote agent; how a request reaches a model (direct, Bedrock, gateways and routers); ways of working across a change; what happens inside a model service (KV cache, batching, multi-GPU, autoscaling); and ten evaluation ideas with widgets for retrieval metrics and Elo ratings.
+
+The Security tab also covers secrets management with HashiCorp Vault.
+
 ### Architecture diagrams and audio
 
 Each System design question now opens with an architecture diagram you step through, with numbered arrows that light up in order and a matching text list.
@@ -94,7 +104,7 @@ The layout reflows down to 390 px with no horizontal scrolling.
 
 ## Highlights
 
-- **Data-driven catalog.** 261 nodes, 12 questions with architecture diagrams, 28 pickers, 62 cross-layer rules and 6 flows across four tabs, all in `window.CATALOG`. The UI holds no content of its own.
+- **Data-driven catalog.** 373 nodes, 12 questions with architecture diagrams, 30 pickers, 66 cross-layer rules and 8 flows across seven tabs, all in `window.CATALOG`. The UI holds no content of its own.
 - **Route planner.** One function turns the current picks and toggles into an ordered route. It skips nodes that are off, not on the path, or excluded by a condition (for example, Lambda bypasses the private-subnet NACL).
 - **Personas.** The same engine routes four very different visitors through the Frontend tab, each with its own turnaround behavior.
 - **Parallel lanes.** The flow animator handles forks and convergence as well as linear request/response lanes.

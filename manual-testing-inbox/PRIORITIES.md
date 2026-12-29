@@ -8,6 +8,9 @@
 
 - [ ] Kubernetes band, service mesh, production foundations and readiness checklist - see `kubernetes-production-readiness.md`
 - [ ] Connection and protocols (HTTP versions, TLS, where TLS ends) - see `protocols-tls.md`
+- [ ] Start here tab (new landing page) - see `start-here-tab.md`
+- [ ] AI tab - see `ai-tab.md`
+- [ ] Secrets management (Vault) on the Security tab - see `secrets-management.md`
 - [ ] Infrastructure pickers, switches and rules - see `infra-pickers-toggles.md`
 - [ ] Seven-section explainer modal - see `modal-explainer.md`
 - [ ] System design questions and widgets - see `system-design-tab.md`
@@ -20,6 +23,7 @@
 
 ## Minor
 
+- [ ] WebAssembly explainer and Autonomous WAF reference - see `wasm-and-autonomous-waf.md`
 - [ ] Responsive layout at phone and tablet widths - see `responsive-layout.md`
 - [ ] Listen buttons with real NotebookLM audio - see `audio-listen.md`
 

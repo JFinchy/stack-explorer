@@ -61,7 +61,7 @@ async function main() {
 
   // 3. real keyboard: Enter opens, Tab stays trapped, Escape closes and restores focus
   if (!GROUPS.length || GROUPS.includes("keyboard")) {
-    await load();
+    await load("#infrastructure");
     evalJs("App.views.infra.pause(); document.querySelector('[data-node=\"alb\"].chip').focus(); true");
     ab(["press", "Enter"]);
     check("keyboard: Enter on a chip opens the modal", evalJs("document.getElementById('modal').open") === true);
@@ -111,13 +111,13 @@ async function main() {
   // 4. no horizontal overflow
   if (!GROUPS.length || GROUPS.includes("overflow")) {
     for (const w of [390, 575, 768, 1024]) {
-      for (const hash of ["", "#system-design", "#frontend", "#delivery", "#security"]) {
+      for (const hash of ["", "#infrastructure", "#system-design", "#frontend", "#delivery", "#security", "#ai"]) {
         await load(hash, w, 900);
         await sleep(300);
         // body has overflow-x:hidden, so also measure body and the lane SVGs, which would otherwise hide overflow
         const r = evalJs("JSON.stringify({sw: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), svg: Math.max.apply(null, Array.prototype.map.call(document.querySelectorAll('.tab-panel:not([hidden]) .stage > svg'), function (s) { return s.getBoundingClientRect().right; }).concat([0])), iw: innerWidth})");
         const o = typeof r === "string" ? JSON.parse(r) : r;
-        check(`no horizontal overflow at ${w}px on ${hash || "#infra"}`, o.sw <= o.iw && o.svg <= o.iw + 1, `scrollWidth ${o.sw}, lane SVG right ${Math.round(o.svg)}, viewport ${o.iw}`);
+        check(`no horizontal overflow at ${w}px on ${hash || "#start"}`, o.sw <= o.iw && o.svg <= o.iw + 1, `scrollWidth ${o.sw}, lane SVG right ${Math.round(o.svg)}, viewport ${o.iw}`);
       }
     }
   }
@@ -131,7 +131,7 @@ async function main() {
     const dir = path.join(os.homedir(), ".claude", "captures");
     fs.mkdirSync(dir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    for (const [hash, name] of [["", "infrastructure"], ["#system-design", "system-design"], ["#frontend", "frontend"], ["#delivery", "delivery"], ["#security", "security"]]) {
+    for (const [hash, name] of [["", "start"], ["#infrastructure", "infrastructure"], ["#system-design", "system-design"], ["#frontend", "frontend"], ["#delivery", "delivery"], ["#security", "security"], ["#ai", "ai"]]) {
       await load(hash, 1440, 900);
       await sleep(1500);
       evalJs("Object.values(App.views).forEach(v => v && v.pause && v.pause()); true");
