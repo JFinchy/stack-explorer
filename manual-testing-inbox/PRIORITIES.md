@@ -6,6 +6,7 @@
 
 ## Important
 
+- [ ] Phone layout and touch controls - see `mobile-layout.md`
 - [ ] Kubernetes band, service mesh, production foundations and readiness checklist - see `kubernetes-production-readiness.md`
 - [ ] Connection and protocols (HTTP versions, TLS, where TLS ends) - see `protocols-tls.md`
 - [ ] Start here tab (new landing page) - see `start-here-tab.md`

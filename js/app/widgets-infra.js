@@ -64,7 +64,7 @@
     var enc = parts.map(function (p) { return b64url(typeof p.obj === "string" ? p.obj : JSON.stringify(p.obj)); });
     box.appendChild(h("p.readout", { "aria-label": "Encoded token, three parts separated by dots" },
       parts.map(function (p, i) { return [h("span", { style: { color: p.color } }, enc[i].slice(0, 22) + "…"), i < 2 ? h("span.t-punct", null, ".") : null]; })));
-    var grid = h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" } });
+    var grid = h("div.jwt-grid", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" } });
     parts.forEach(function (p) {
       var body = typeof p.obj === "string" ? h("pre.code.tree", null, p.obj) : h("pre.code.tree", null, JSON.stringify(p.obj, null, 2));
       grid.appendChild(h("div", { style: { border: "2px solid " + p.color, borderRadius: "8px", padding: "6px", minWidth: "0" } },

@@ -110,7 +110,7 @@ async function main() {
 
   // 4. no horizontal overflow
   if (!GROUPS.length || GROUPS.includes("overflow")) {
-    for (const w of [390, 575, 768, 1024]) {
+    for (const w of [320, 390, 575, 768, 1024]) {
       for (const hash of ["", "#infrastructure", "#system-design", "#frontend", "#delivery", "#security", "#ai"]) {
         await load(hash, w, 900);
         await sleep(300);
@@ -119,6 +119,25 @@ async function main() {
         const o = typeof r === "string" ? JSON.parse(r) : r;
         check(`no horizontal overflow at ${w}px on ${hash || "#start"}`, o.sw <= o.iw && o.svg <= o.iw + 1, `scrollWidth ${o.sw}, lane SVG right ${Math.round(o.svg)}, viewport ${o.iw}`);
       }
+    }
+  }
+
+  // 4b. phone behaviour: active tab in view, diagram follows the step, Play stays reachable
+  if (!GROUPS.length || GROUPS.includes("mobile")) {
+    await load("#ai", 390, 844);
+    check("mobile: the selected tab is scrolled into the tab strip", evalJs("(function(){var t=document.getElementById('tab-ai').getBoundingClientRect(),n=document.getElementById('tabs').getBoundingClientRect();return t.left>=n.left-1&&t.right<=n.right+1})()") === true);
+    check("mobile: header stays within two rows", evalJs("document.querySelector('.topbar').offsetHeight") <= 120);
+    await load("", 390, 844);
+    const onScreen = "(function(){var d=document.querySelector('.tab-diagram'),box=d.querySelector('.sd-svg-scroll').getBoundingClientRect(),n=d.querySelector('.sd-node.lit');return Array.prototype.some.call(d.querySelectorAll('.sd-node.lit'),function(n){var r=n.getBoundingClientRect();return r.left>=box.left-1&&r.right<=box.right+1})})()";
+    for (let step = 1; step <= 5; step++) {
+      await sleep(900);
+      check(`mobile: diagram step ${step} has its box on screen`, evalJs(onScreen) === true);
+      evalJs("(function(){var b=document.querySelector('.tab-diagram [data-focus-key^=\"diag-next:\"], .tab-diagram [data-focus-key*=\"-next:\"]');if(b&&!b.disabled)b.click();return true})()");
+    }
+    for (const [w, ht] of [[390, 844], [844, 390]]) {
+      await load("#infrastructure", w, ht);
+      evalJs("window.scrollTo({top: 6000, behavior: 'instant'}); true"); await sleep(200);
+      check(`mobile: Play/Pause stays on screen after scrolling at ${w}x${ht}`, evalJs("(function(){var r=document.querySelector('#panel-infra .playbar .btn.primary').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth})()") === true);
     }
   }
 

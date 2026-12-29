@@ -47,9 +47,18 @@
     if (prev !== id && views[prev] && views[prev].hide) views[prev].hide();
     show(id);
     document.getElementById("cloud-toggle").hidden = id !== "infra" && id !== "system-design" && id !== "security";
+    revealTab(id);
     if (opts.focus === "intro") { var h1 = panelOf(id).querySelector(".tab-intro h1"); if (h1) { h1.tabIndex = -1; h1.focus(); } }
     if (opts.scrollTo) { var el = document.getElementById(opts.scrollTo); if (el) { el.scrollIntoView({ block: "start" }); var hd = el.querySelector("h2"); if (hd) hd.focus({ preventScroll: true }); } }
   };
+
+  // phones: the tabs are one swipeable row, so bring the selected one into it
+  function revealTab(id) {
+    var b = document.getElementById("tab-" + id);
+    if (!b) return;
+    var nav = b.parentNode, n = nav.getBoundingClientRect(), r = b.getBoundingClientRect();
+    nav.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
+  }
 
   function show(id) {
     var v = views[id];

@@ -823,3 +823,58 @@ html { scroll-padding-top: calc(var(--sticky-h, 170px) + 12px); }
 .meter { display: inline-block; width: 120px; height: 8px; margin-right: 8px; border-radius: 4px; background: var(--line); overflow: hidden; vertical-align: middle; }
 .meter > span { display: block; height: 100%; background: var(--accent); }
 .elo-table strong, .metric-list strong, .byte-list { font-variant-numeric: tabular-nums; }
+
+/* ---------- phones and touch ---------- */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.linkish { text-align: left; }
+.sd-steps .linkish { vertical-align: top; }
+.playbar .scenario { min-width: 0; max-width: 100%; }
+.playbar .scenario select { min-width: 0; }
+dialog.modal { max-height: calc(100dvh - 32px); }
+.modal-inner { max-height: calc(100dvh - 34px); }
+
+/* two-row header: controls, then the tabs as one swipeable strip */
+@media (max-width: 640px) {
+  .topbar { gap: 8px 10px; }
+  .brand-name, .index-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .global-controls { gap: 6px; font-size: 13.5px; justify-content: flex-end; }
+  .tabs { order: 3; flex: 1 0 100%; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs [role=tab] { flex: 0 0 auto; white-space: nowrap; }
+  .tabs [role=tab]:focus-visible { outline-offset: -3px; }
+  .sd-diag { --diag-scale: .8; }
+}
+
+@media (max-width: 560px) {
+  /* narrow side chips: icon above the name, so names do not break mid-word */
+  .row .side .chip { flex-direction: column; justify-content: center; gap: 2px; padding: 5px 3px; text-align: center; }
+  .side .chip-text { max-width: 100%; }
+  .jwt-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+/* phones either way up */
+@media (max-width: 560px), (max-height: 500px) {
+  main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  /* Play / Pause stays in reach while the diagram scrolls */
+  .playbar .btn.primary { position: fixed; z-index: 25; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); min-height: 48px; padding: 10px 18px; border-radius: 24px; box-shadow: 0 6px 20px rgba(0, 0, 0, .55); }
+}
+
+@media (max-width: 360px) { :root { --chip-w: 132px; --side-w: 84px; } }
+
+/* landscape phones: a pinned header would take a third of the screen */
+@media (max-height: 500px) { .topbar { position: static; } .playbar { position: static; } }
+
+/* fingers: bigger targets, and 16px fields so iOS does not zoom on focus */
+@media (pointer: coarse) {
+  .btn, .tabs [role=tab], .seg button { min-height: 40px; }
+  .btn.small, .mini-tabs button { min-height: 36px; }
+  .arrow { width: 40px; height: 40px; }
+  .dots { gap: 14px; }
+  /* dots and switches keep their size; an invisible pad takes the tap */
+  .dot { position: relative; }
+  .dot::after, .switch::before { content: ""; position: absolute; inset: -11px -7px; }
+  .switch::before { inset: -11px -4px; }
+  input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none; }
+  input[type=range] { height: 32px; }
+  select, input[type=search], input[type=text], #bf-word, #fw-threat, #tls-break, .playbar select, .field input[type=text] { font-size: 16px; min-height: 40px; }
+}

@@ -96,7 +96,7 @@ Every tab, band and question has a **🎧 Listen** button for a NotebookLM audio
 
 ### On a phone
 
-The layout reflows down to 390 px with no horizontal scrolling.
+The layout reflows down to 320 px with no horizontal page scrolling. On phones the tabs become a swipeable row, Play/Pause floats in the corner, step diagrams scroll themselves to the current step, and touch screens get larger controls.
 
 <p align="center">
   <img src="docs/screenshots/mobile-390.png" width="520" alt="Stack Explorer at 390 px wide">
@@ -137,7 +137,7 @@ node tests/run-browser.mjs     # browser behavior suites
 
 `check.mjs` needs only Node. It asserts required fields, that every link and condition resolves, route egress and status values, and that no real-looking secrets appear in config examples.
 
-The browser suites drive a real browser through the [`agent-browser`](https://www.npmjs.com/package/agent-browser) CLI, which must be on your `PATH`. They cover routes, the return lane, status pills, personas, DNS behavior, hover trace, optional switches, focus restoration, every modal's seven sections, the widgets, the spec JSON, overflow at 390/768/1024 px, and console errors. Pass `--session NAME` to use a dedicated browser session.
+The browser suites drive a real browser through the [`agent-browser`](https://www.npmjs.com/package/agent-browser) CLI, which must be on your `PATH`. They cover routes, the return lane, status pills, personas, DNS behavior, hover trace, optional switches, focus restoration, every modal's seven sections, the widgets, the spec JSON, overflow at 320/390/575/768/1024 px, phone behaviour, and console errors. Pass `--session NAME` to use a dedicated browser session.
 
 ## Contributing content
 

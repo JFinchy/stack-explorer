@@ -110,7 +110,7 @@
         "class": "sd-svg",
         role: "img",
         "aria-labelledby": titleId + " " + descId,
-        style: "min-width:" + L.width + "px"
+        style: "min-width:calc(" + L.width + "px * var(--diag-scale, 1))"
       });
       SVGH.el("title", { id: titleId }, svg).textContent = q.title + " — " + flow.label;
       SVGH.el("desc", { id: descId }, svg).textContent = d.summary || flow.label;
@@ -203,6 +203,21 @@
 
       return { svg: svg, edges: edges, nodes: nodes };
     }
+    // On narrow screens the drawing is wider than its box: keep the current step on screen.
+    function pan() {
+      var box = ui.scroll;
+      if (!box || box.scrollWidth <= box.clientWidth + 1) return;
+      var s = flowOf().steps[st.step], from = ui.pic.nodes[s.from], to = ui.pic.nodes[s.to];
+      if (!from || !to) return;
+      var a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+      var origin = box.getBoundingClientRect().left + box.clientLeft - box.scrollLeft;
+      var lo = Math.min(a.left, b.left), hi = Math.max(a.right, b.right), left;
+      if (hi - lo <= box.clientWidth) left = (lo + hi) / 2 - origin - box.clientWidth / 2;
+      // both ends do not fit: show the sender, with the arrow leading off towards the receiver
+      else if (b.left >= a.left) left = a.left - origin - 8;
+      else left = a.right - origin + 8 - box.clientWidth;
+      box.scrollTo({ left: left, behavior: App.reducedMotion() || !App.state.motion ? "auto" : "smooth" });
+    }
     function update(focusKey) {
       var f = flowOf(), n = f.steps.length, cur = Math.max(0, Math.min(st.step, n - 1));
       st.step = cur;
@@ -222,6 +237,7 @@
         if (i === cur) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
       });
       ui.count.textContent = "Step " + (cur + 1) + " of " + n;
+      pan();
       ui.prev.disabled = cur === 0; ui.next.disabled = cur === n - 1;
       // a button that just became disabled cannot keep focus: hand it to its partner
       var want = focusKey && wrap.querySelector('[data-focus-key="' + focusKey + '"]');
@@ -243,7 +259,10 @@
             onclick: function () { st.flow = fl.id; st.step = 0; build(); update(keyPrefix + "-flow:" + q.id + ":" + fl.id); App.announce(fl.label + ", " + fl.steps.length + " steps."); } }, fl.label);
         })),
         h("div.sd-step-ctl", null, ui.prev, ui.count, ui.next, ui.play)));
-      wrap.appendChild(h("div.sd-svg-scroll", null, ui.pic.svg));
+      ui.scroll = h("div.sd-svg-scroll", null, ui.pic.svg);
+      wrap.appendChild(ui.scroll);
+      // fires when the box first gets a size (hidden tab, closed card) and on rotation
+      if (window.ResizeObserver) new ResizeObserver(pan).observe(ui.scroll);
       ui.list = h("ol.sd-steps", { "aria-label": f.label + ", steps" }, f.steps.map(function (s, i) {
         return h("li", { "data-step": i },
           h("button.linkish", { type: "button", "data-focus-key": keyPrefix + "-step:" + q.id + ":" + i, onclick: function () { stop(); st.step = i; update(keyPrefix + "-step:" + q.id + ":" + i); say(i); } },
