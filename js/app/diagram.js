@@ -239,15 +239,21 @@
       return h("div.rule." + r.level, { "data-rule": r.id }, h("span.rule-icon", { "aria-hidden": "true" }, r.level === "warn" ? "⚠" : "ℹ"),
         h("span", null, h("span.sr-only", null, r.level === "warn" ? "Warning: " : "Note: "), r.text));
     })));
-    if (layer.jump) controls.unshift(h("a.btn.jump-link", { href: "#", "data-focus-key": "jump:" + layer.id, onclick: function (e) {
-      e.preventDefault(); App.switchTab(layer.jump.tab, { scrollTo: "band-" + layer.jump.layer });
-      App.announce("Switched to the Infrastructure tab: " + ((C.layers.filter(function (l) { return l.id === layer.jump.layer; })[0] || {}).title || "") + ".");
-    } }, "↗ " + layer.jump.label));
+    var jumps = [].concat(layer.jumps || layer.jump || []).map(function (j, i) {
+      return h("a.btn.jump-link", { href: "#", "data-jump": j.tab, "data-focus-key": "jump:" + layer.id + (i ? ":" + i : ""), onclick: function (e) {
+        // a link with no layer lands on the other tab's heading
+        e.preventDefault(); App.switchTab(j.tab, j.layer ? { scrollTo: "band-" + j.layer } : { focus: "intro" });
+        var tab = (C.tabs.filter(function (t) { return t.id === j.tab; })[0] || {}).title;
+        var band = (C.layers.filter(function (l) { return l.id === j.layer; })[0] || {}).title;
+        App.announce("Switched to the " + tab + " tab" + (band ? ": " + band : "") + ".");
+      } }, "↗ " + j.label);
+    });
+    if (jumps.length) controls.unshift(h("div.jump-row", null, jumps));
     (layer.widgets || []).forEach(function (wid) { controls.push(self.widget(wid)); });
     var threats = self.bandThreats(layer);
     if (threats) controls.push(threats);
-    if (App.state.cloud === "gcp" && this.tab !== "frontend") {
-      var ids = Object.keys(SE.placedNodes(C, stack, this.tab)).filter(function (id) { return C.nodes[id].layer === layer.id; });
+    if (App.state.cloud === "gcp") {
+      var ids = Object.keys(SE.placedNodes(C, stack, this.tab)).filter(function (id) { return C.nodes[id].layer === layer.id && C.nodes[id].gcp; });
       if (ids.length) controls.push(h("div.panel.gcp-notes", null, h("h3", null, "On Google Cloud"),
         h("dl", null, ids.map(function (id) { return [h("dt", null, C.nodes[id].name + " → " + C.nodes[id].gcp.name), h("dd", null, C.nodes[id].gcp.note)]; }))));
     }

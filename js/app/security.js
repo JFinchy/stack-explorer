@@ -97,6 +97,24 @@
     return det;
   }
 
+  // Secrets management: one step diagram and the ideas behind it.
+  function secretsSection() {
+    var d = C.tabDiagrams["sec-secrets"];
+    var ids = Object.keys(C.nodes).filter(function (id) { return C.nodes[id].layer === "sec-secrets"; });
+    return h("section.tab-diagram", { "aria-labelledby": "band-title-sec-secrets", id: "band-sec-secrets" },
+      h("div.intro-head", null,
+        h("h2#band-title-sec-secrets", { tabindex: "-1", style: { marginBottom: "4px" } }, C.layers.filter(function (l) { return l.id === "sec-secrets"; })[0].title),
+        App.audioButton ? App.audioButton("sec-sec-secrets", "Secrets management") : null),
+      h("p.muted", { style: { marginTop: 0 } }, "A password copied into files and variables is hard to track and harder to change. A secrets manager such as HashiCorp Vault can hand each app its own, briefly. Topics follow newsletter.systemdesign.one #211."),
+      App.createStepDiagram({ id: "tab-sec-secrets", title: d.title }, d, { tab: "security", keyPrefix: "map" }),
+      h("div.block-grid", null, ids.map(function (id) {
+        var n = C.nodes[id];
+        return h("button.chip.kind-" + n.kind, { type: "button", "data-node": id, "data-focus-key": "sec-secret:" + id,
+          onclick: function (e) { App.Modal.open(id, { opener: e.currentTarget, layer: n.layer }); }
+        }, h("span.chip-icon", { "aria-hidden": "true" }, n.icon), h("span.chip-text", null, h("span.chip-name", null, App.nodeName(id))));
+      })));
+  }
+
   App.renderSecurity = function (panel) {
     if (App.stopStepDiagrams) App.stopStepDiagrams();
     var ws = App.state.widget;
@@ -132,6 +150,8 @@
               }, f[1]);
             }))),
           h("div.q-grid", null, visibleScenarios.map(function (id) { return scenarioCard(C.securityScenarios[id]); }))),
+
+        secretsSection(),
 
         h("section", { "aria-labelledby": "sec-w-title" },
           h("h2#sec-w-title", { style: { marginBottom: "8px" } }, "Interactive defense & hardening simulators"),

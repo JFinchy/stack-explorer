@@ -25,7 +25,7 @@
   function tabFromHash() {
     var hsh = (location.hash || "").replace(/^#/, "");
     var t = C.tabs.filter(function (x) { return x.hash && x.hash === hsh; })[0];
-    return t ? t.id : "infra";
+    return t ? t.id : "start";
   }
 
   App.switchTab = function (id, opts) {
@@ -46,7 +46,7 @@
     });
     if (prev !== id && views[prev] && views[prev].hide) views[prev].hide();
     show(id);
-    document.getElementById("cloud-toggle").hidden = id === "frontend" || id === "delivery";
+    document.getElementById("cloud-toggle").hidden = id !== "infra" && id !== "system-design" && id !== "security";
     if (opts.focus === "intro") { var h1 = panelOf(id).querySelector(".tab-intro h1"); if (h1) { h1.tabIndex = -1; h1.focus(); } }
     if (opts.scrollTo) { var el = document.getElementById(opts.scrollTo); if (el) { el.scrollIntoView({ block: "start" }); var hd = el.querySelector("h2"); if (hd) hd.focus({ preventScroll: true }); } }
   };
@@ -158,6 +158,8 @@
     } };
     App.views.frontend = App.views.frontend || views.frontend;
     if (App.deliveryView) { views.delivery = App.deliveryView(panelOf("delivery")); App.views.delivery = App.views.delivery || views.delivery; }
+    views.ai = App.aiView(panelOf("ai"));
+    views.start = App.startView(panelOf("start"));
     initControls();
     App.on(onChange);
     App.switchTab(tabFromHash());

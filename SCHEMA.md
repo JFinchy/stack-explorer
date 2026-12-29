@@ -13,6 +13,8 @@ js/catalog/structure-infra.js    layers, pickers, toggles, widgets, flows, rules
 js/catalog/structure-frontend.js same for the Frontend tab (Phase 5)
 js/catalog/structure-delivery.js same for the Delivery tab, plus readiness stages/items live in structure-readiness.js
 js/catalog/structure-security.js same for the Security tab (sec-blocks layer, security widgets, hardening items)
+js/catalog/structure-start.js  same for the Start here tab
+js/catalog/structure-ai.js     same for the AI tab
 js/catalog/examples.js           worked examples (Opus)
 js/catalog/content/*.js          one file per content agent (sec-*.js for Security scenarios, diagrams, building blocks, layer attacks)
 ```
@@ -24,7 +26,7 @@ js/catalog/content/*.js          one file per content agent (sec-*.js for Securi
 | field | type | rule |
 |---|---|---|
 | `id` | string | kebab-case, equals its key **(checked)** |
-| `tab` | `"infra"` \| `"system-design"` \| `"frontend"` \| `"delivery"` \| `"security"` | **(checked)** |
+| `tab` | `"infra"` \| `"system-design"` \| `"frontend"` \| `"delivery"` \| `"security"` \| `"start"` \| `"ai"` | **(checked)** |
 | `layer` | layer id | must exist in `CATALOG.layers` **(checked)**. This is the node's *home* for the concept index; the diagram position comes from layer `rows`. |
 | `kind` | `"component"` \| `"wall"` \| `"pattern"` | **(checked)**. component = a real thing you deploy/run (solid border). wall = traffic filter you pass *through* (full-width hatched bar). pattern = a technique or idea (dotted border). |
 | `name` | string | full name, e.g. "Application Load Balancer" |
@@ -36,8 +38,8 @@ js/catalog/content/*.js          one file per content agent (sec-*.js for Securi
 | `connects` | `{ from: id[], to: id[] }` | upstream / downstream, every id resolves **(checked)**. Ids may point to other tabs. |
 | `config` | `{ format, title, value }` | `format`: `"yaml"` \| `"json"` \| `"code"`. For yaml/json `value` is an object (rendered as a collapsible, color-coded tree). For code, `value` is a string and add `lang`. **No real secrets, account ids or keys** – use `123456789012`, `example.com`, `EXAMPLE` **(checked)** |
 | `gotchas` | string[] | 2–5 items; at least one names an HTTP status or runtime error mode **(checked: ≥2)** |
-| `gcp` | `{ name, note }` | required for `tab` infra / system-design **(checked)**; forbidden on frontend/delivery/security nodes **(checked)** — the modal keys section 7 off `!!standard && !gcp`, so a stray `gcp` silently flips it to "Google Cloud equivalent". `note`: one line on the meaningful difference. Patterns use the GCP way to do it. |
-| `standard` | `{ name, note }` | required for `tab` frontend / delivery / security instead of `gcp` **(checked)**: the ecosystem / browser standard (frontend), tools and standards (delivery), or security standard and cloud controls (security). |
+| `gcp` | `{ name, note }` | required for `tab` infra / system-design **(checked)**; forbidden on frontend/delivery/security/start/ai nodes **(checked)** — the modal keys section 7 off `!!standard && !gcp`, so a stray `gcp` silently flips it to "Google Cloud equivalent". `note`: one line on the meaningful difference. Patterns use the GCP way to do it. |
+| `standard` | `{ name, note }` | required for `tab` frontend / delivery / security / start / ai instead of `gcp` **(checked)**: the ecosystem / browser standard (frontend), tools and standards (delivery, ai), security standard and cloud controls (security), or where to go deeper (start). |
 | `resources` | string[] | optional, CloudFormation types |
 | `inPath` | boolean | optional. `false` = not on the request path (dashed outline). |
 | `pathNote` | string | optional, short note shown on the chip. **Requires `inPath: false`** **(checked)** |
@@ -84,6 +86,7 @@ Keys must be picker ids, `on` or `off`; values must resolve **(checked)**.
   showWhen: Condition,   // optional: the whole band hides when it does not match
   pickers: ["lb"],       // picker ids rendered in this band's controls
   widgets: ["dataloader"],
+  jumps: [{ tab: "infra", layer: "compute", label: "Compute" }], // optional links to other tabs; layer is optional, both must exist (checked)
   rows: [Row]
 }
 ```
@@ -118,7 +121,9 @@ The *stack* is `{ picks: { pickerId: optionId }, toggles: { toggleId: bool } }`.
 
 ## 5. Flows (`CATALOG.flows[id]`)
 
-One flow per animated diagram: `infra`, `fe-<persona>` for the Frontend tab, and `delivery`.
+One flow per animated diagram: `infra`, `fe-<persona>` for the Frontend tab, `delivery`, `start` and `ai`.
+
+`CATALOG.tabDiagrams[tab]` (added with `addTabDiagrams`) is the step diagram at the top of the Start here and AI tabs (plus `ai-inference` on AI and `sec-secrets` on Security), in the same shape as a System design question diagram **(checked: same layout rules)**.
 
 ```js
 CATALOG.flows.infra = {

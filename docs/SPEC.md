@@ -8,13 +8,15 @@ Staff-level cloud platform and frontend engineer, and a skilled visual educator.
 
 ## Task
 
-Build "Stack Explorer", a local HTML page with five tabs (Delivery and then Security were added later; see their scope sections):
+Build "Stack Explorer", a local HTML page with seven tabs (Delivery, Security, Start here and AI were added later; see their scope sections):
 
-1. **Infrastructure**: shows how a request travels through a modern AWS architecture, from a client device down to the databases and back. The user picks a stack by cycling options at each layer.
+0. **Start here** (first tab, landing page): the whole journey on one page, from a person wanting something to bits, networks, servers, scale, data structures and AI, with links into the other tabs.
+1. **Infrastructure** (`#infrastructure`): shows how a request travels through a modern AWS architecture, from a client device down to the databases and back. The user picks a stack by cycling options at each layer.
 2. **System design** (`#system-design`): maps the classic system design questions onto that same stack and its building blocks.
 3. **Frontend** (`#frontend`): shows the end-to-end frontend lifecycle—from build/bundle to edge delivery, the browser rendering engine (DOM/CSSOM/Layout/Paint/Composite), runtime/state, and backend bridge—driven by different client personas (Human, SEO Bot, DDoS Bot, Browser AI Agent).
 4. **Delivery** (`#delivery`): follows a code change from laptop to production.
 5. **Security** (`#security`): walks through how each classic attack enters the stack and how layered controls stop it, plus per-layer attack vectors on the other tabs and a whole-system hardening blueprint scored against the current stack.
+6. **AI** (`#ai`): AI for developers, from a desktop chat app to a terminal agent to a remote agent, how a request reaches a model, AI ways of working across a change, and how to evaluate results.
 
 It succeeds when a developer can:
 - watch a request hit every component on the way in and return on its own lane, with expected HTTP status codes and common error codes visible on the edges;
@@ -184,7 +186,28 @@ A fifth tab, reachable at `#security` (`tab: "security"`, layer `sec-blocks`): h
 - **Load hardened stack**: applies the scenario's Infrastructure picks and on/off toggles to the current stack, switches to the Infrastructure tab and announces it. `check.mjs` requires the loaded stack to trigger no infra/system-design warn rules (Delivery-tab warns are out of scope: scenario stacks carry Infrastructure picks only).
 - **Per-layer attack vectors**: every diagram band on Infrastructure, Frontend and Delivery carries an "Attack vectors at this layer" drawer (`CATALOG.layerAttacks`): how attackers try it, how to prevent it, defense buttons that open explainers, a "Walk through in Security →" deep-link, and an *Exposed in current stack* flag/badge only when a modelled condition (`exposedWhen`) matches the picked stack. Config-only risks the picks do not model carry no `exposedWhen`, so the drawer never falsely flags or falsely reassures.
 - **Security building blocks & controls**: the `sec-blocks` patterns (defense in depth, zero trust, least privilege, CSP, CSRF protection, CORS/Same-Origin Policy, parameterized queries, object-level authorization, SSRF/IMDSv2 defense, DDoS mitigation) plus key controls from other tabs, each opening the same seven-section modal. Security nodes carry `standard`, so their section 7 is "Security standards and cloud controls".
+- **Secrets management** (#211): below the walkthroughs, a step diagram (a temporary database login; delivery as a file) and nine explainers on layer `sec-secrets`, from Kubernetes Secrets to HashiCorp Vault leases.
 - **Widgets**: a DDoS funnel (vector, attack volume, Shield/CDN/WAF/autoscale toggles → what reaches origin), a browser-defense sandbox (attack pick plus only the controls that can affect it: encoding, CSP, cookie flags, CSRF token; cookie containment is drawn as *Contained*, not as a terminal block), and a whole-system hardening blueprint (`CATALOG.hardening`, 24 items over six layers) scored against the live stack with readiness semantics (✓ modelled pass, ✗ modelled exposure, ○ set up alongside) plus an "Apply hardened stack defaults" button. A `pass` list is *any* match; conjunctions are one condition object with all keys.
+
+## Start here tab scope
+
+`tab: "start"`, landing page (empty hash). Written for one learner piecing the whole picture together: generic concepts, no personal tooling.
+
+- **The whole system** diagram (`CATALOG.tabDiagrams.start`): three stages, "1. First version", "2. It gets popular", "3. Add AI", on the step-diagram engine. Boxes keep their positions between stages.
+- Six layers in order: bits to a computer, sharing a network, serving other people, fixing scale, data shaped to what people want, running/protecting/adding AI. A layer's `jumps` link to the tab that goes deeper.
+- Widgets: text as UTF-8 bytes and bits; pick a need and see the data structure and database that answer it.
+
+## AI tab scope
+
+`tab: "ai"`. Vendor-neutral where possible; product names appear as examples.
+
+- **Three places to work with AI** diagram (`CATALOG.tabDiagrams.ai`): desktop app, terminal agent, remote agent. Picking where you work opens the matching flow.
+- Request route: surface, context (prompt, instructions, tools, MCP, retrieval), model access (direct API, Amazon Bedrock, Vercel AI Gateway, OpenRouter, self-hosted LiteLLM), guardrails, model, agent loop. Scenarios: answered, throttled (429), blocked (403).
+- **AI through the journey of a change**: eight steps from questioning an idea to watching it in production.
+- **Ten evaluation ideas** (numbered as in newsletter.systemdesign.one #212): evals, benchmarks, test dataset, rubric, LLM as a judge, pairwise comparison and Elo, RAG evals, agentic evals, regression testing, guardrails; human review is unnumbered. Widgets: benchmark table, retrieval metrics (hit rate, recall, precision, MRR, NDCG), Elo arena.
+- **Inside the model service** (#209): a second picture at the top of the tab (one reply, a traffic spike), a band of serving ideas and two widgets (batching, fit on a GPU). Retrieval gains keyword search and query rewriting, the agent loop gains checkpoints, and an "Owning it in production" band covers MLOps, data curation, governance and explainability (#210).
+- Newsletter articles are references for topics only: the text is written for this app, not copied.
+- Nodes carry `standard`; section 7 is "Tools and standards" ("Where to go deeper" on Start here).
 
 ## System design architecture diagrams
 
@@ -192,7 +215,7 @@ Every question card opens with an architecture diagram: up to 15 boxes on a 5 ×
 
 ## Audio overviews
 
-A 🎧 Listen button on every tab title, band, System design question and Security walkthrough plays `audio/<id>.(m4a|mp3|wav)`: NotebookLM Audio Overviews made from the source packs in `audio/sources/` (`node tools/audio-sources.mjs`). Nothing loads until pressed; a missing file says "Audio not added yet". One audio plays at a time. Audio files are git-ignored by default.
+A 🎧 Listen button on every tab title (Start here and AI included), band, System design question and Security walkthrough plays `audio/<id>.(m4a|mp3|wav)`: NotebookLM Audio Overviews made from the source packs in `audio/sources/` (`node tools/audio-sources.mjs`). Nothing loads until pressed; a missing file says "Audio not added yet". One audio plays at a time. Audio files are git-ignored by default.
 
 ## Interaction design
 
@@ -203,7 +226,7 @@ A 🎧 Listen button on every tab title, band, System design question and Securi
   4. How it connects (upstream and downstream, as clickable links).
   5. Config example (YAML, JSON, or code excerpt as a collapsible, color-coded tree).
   6. Gotchas (including common HTTP/runtime error modes).
-  7. GCP equivalent (on Infra/System Design), Ecosystem/Browser Standard note (on Frontend), Ecosystem / tools and standards (on Delivery), or Security standards and cloud controls (on Security).
+  7. GCP equivalent (on Infra/System Design), Ecosystem/Browser Standard note (on Frontend), Ecosystem / tools and standards (on Delivery), Security standards and cloud controls (on Security), tools and standards (on AI), or where to go deeper (on Start here).
 - Modal behavior:
   - Esc closes it, focus is trapped, and focus returns to the opener.
   - If the opener was re-rendered, focus falls back through a chain: the element with the same focus key, the diagram chip, the owning picker, the band heading.

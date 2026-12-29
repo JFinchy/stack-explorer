@@ -13,11 +13,13 @@
   C.rules = C.rules || [];
   C.questions = C.questions || {};
   C.tabs = C.tabs || [
-    { id: "infra", title: "Infrastructure", hash: "" },
+    { id: "start", title: "Start here", hash: "" },
+    { id: "infra", title: "Infrastructure", hash: "infrastructure" },
     { id: "system-design", title: "System design", hash: "system-design" },
     { id: "frontend", title: "Frontend", hash: "frontend" },
     { id: "delivery", title: "Delivery", hash: "delivery" },
-    { id: "security", title: "Security", hash: "security" }
+    { id: "security", title: "Security", hash: "security" },
+    { id: "ai", title: "AI", hash: "ai" }
   ];
   C._dupes = C._dupes || [];
 
@@ -37,6 +39,8 @@
   C.addRules = function (list) { list.forEach(function (r) { C.rules.push(r); }); };
   C.diagrams = C.diagrams || {};
   C.addQuestionDiagrams = function (entries) { add(C.diagrams, entries, "diagram"); };
+  C.tabDiagrams = C.tabDiagrams || {};
+  C.addTabDiagrams = function (entries) { add(C.tabDiagrams, entries, "tab-diagram"); };
   C.securityScenarios = C.securityScenarios || {};
   C.securityDiagrams = C.securityDiagrams || {};
   C.layerAttacks = C.layerAttacks || {};

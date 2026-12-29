@@ -54,7 +54,9 @@ const SE = sandbox.SE;
 if (!C || !SE) { console.log("FATAL: CATALOG or SE missing"); process.exit(1); }
 
 // ---------- helpers ----------
-const TABS = ["infra", "system-design", "frontend", "delivery", "security"];
+const TABS = ["start", "infra", "system-design", "frontend", "delivery", "security", "ai"];
+// tabs whose nodes explain an ecosystem standard instead of a Google Cloud equivalent
+const STANDARD_TABS = ["frontend", "delivery", "security", "ai", "start"];
 const KINDS = ["component", "wall", "pattern"];
 const EGRESS = ["pass", "skip", "evaluate", "auto"];
 const SEG_KINDS = ["dns", "request", "token", "event", "connection", "dead", "build", "render"];
@@ -113,6 +115,7 @@ for (const l of C.layers) {
   ok(str(l.title) && str(l.blurb), `${w}: needs title and blurb`);
   ok(arr(l.rows), `${w}: rows must be an array`);
   for (const p of l.pickers || []) ok(C.pickers[p], `${w}: unknown picker ${p}`);
+  for (const j of l.jumps || (l.jump ? [l.jump] : [])) ok(TABS.includes(j.tab) && str(j.label) && (!j.layer || C.layers.some((x) => x.id === j.layer && x.tab === j.tab)), `${w}: jump must name a tab, a label and (if given) a layer on that tab`);
   for (const wd of l.widgets || []) ok(C.widgets[wd], `${w}: unknown widget ${wd}`);
   checkCond(l.showWhen, w);
   for (const row of l.rows || []) {
@@ -182,7 +185,7 @@ for (const [id, n] of Object.entries(C.nodes)) {
     else ok(n.config.value && typeof n.config.value === "object", `${w}: ${n.config.format} config value must be an object`);
   }
   ok(arr(n.gotchas) && n.gotchas.length >= 2 && n.gotchas.length <= 6 && n.gotchas.every(str), `${w}: gotchas needs 2-6 strings`);
-  if (n.tab === "frontend" || n.tab === "delivery" || n.tab === "security") {
+  if (STANDARD_TABS.includes(n.tab)) {
     ok(n.standard && str(n.standard.name) && str(n.standard.note), `${w}: ${n.tab} nodes need standard {name, note}`);
     ok(!n.gcp, `${w}: ${n.tab} nodes must not carry gcp (the modal would flip section 7 to the Google Cloud equivalent)`);
   }
@@ -664,6 +667,9 @@ function validateStepDiagram(w, d) {
     catch (e) { ok(false, `${w}/${f.id}: layout threw ${e.message}`); }
   }
 }
+const EXTRA_DIAGRAMS = ["ai-inference", "sec-secrets"];
+for (const tab of ["start", "ai", ...EXTRA_DIAGRAMS]) ok(C.tabDiagrams && C.tabDiagrams[tab], `tab ${tab}: needs its overview diagram (tab-diagrams.js)`);
+for (const [tab, d] of Object.entries(C.tabDiagrams || {})) { ok((TABS.includes(tab) || EXTRA_DIAGRAMS.includes(tab)) && str(d.title), `tab diagram ${tab}: needs a known tab and a title`); validateStepDiagram(`tab diagram ${tab}`, d); }
 for (const qid of Object.keys(C.questions)) ok(C.diagrams && C.diagrams[qid], `question ${qid}: needs an architecture diagram (sd-diagrams.js)`);
 for (const [qid, d] of Object.entries(C.diagrams || {})) {
   const w = `diagram ${qid}`;
@@ -823,7 +829,7 @@ if (C.flows.delivery) {
   const layersArr = Array.isArray(C.layers) ? C.layers : Object.values(C.layers);
   const want = new Set([...C.tabs.map((t) => "tab-" + t.id),
     ...layersArr.filter((l) => l.tab === "infra" && l.id !== "realtime").map((l) => "infra-" + l.id),
-    ...layersArr.filter((l) => l.tab === "frontend" || l.tab === "delivery").map((l) => l.id),
+    ...layersArr.filter((l) => ["frontend", "delivery", "ai", "start"].includes(l.tab)).map((l) => l.id),
     ...layersArr.filter((l) => l.tab === "system-design").map((l) => "sd-" + l.id),
     ...layersArr.filter((l) => l.tab === "security").map((l) => "sec-" + l.id),
     ...Object.keys(C.questions).map((q) => "sd-" + q.replace(/^q-/, "")),

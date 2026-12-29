@@ -12,6 +12,14 @@
       title: "Security building blocks",
       blurb: "Reusable defense patterns that block or contain attacks across edge, browser, backend and delivery.",
       rows: []
+    },
+    {
+      id: "sec-secrets",
+      tab: "security",
+      hidden: true,
+      title: "Secrets management",
+      blurb: "How applications get passwords and API keys without keeping them: storage, identity, temporary credentials and delivery.",
+      rows: []
     }
   ]);
 

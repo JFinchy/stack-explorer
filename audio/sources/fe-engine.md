@@ -213,6 +213,23 @@ Background threads for JavaScript. A worker runs heavy code without freezing the
 
 **Standard or tool:** HTML Living Standard: Web Workers (dedicated, shared; Service Workers are a separate spec). Baseline for many years. Module workers are supported in all current major browsers.
 
+### Wasm
+
+WebAssembly (Wasm) is a compact, pre-compiled format that lets code written in Rust or C++ run in the browser, beside JavaScript and in the same security sandbox. It suits heavy number crunching, not building pages.
+
+**Why it exists:** JavaScript is text that the engine has to parse and then optimize while it runs. Wasm arrives already compiled to a low-level form, so CPU-heavy work (codecs, image editing, cryptography, CAD, games) runs at a steadier speed, and existing native libraries can run on the web without a rewrite.
+
+**Analogy:** A specialist contractor: brought in for the heavy job with their own tools, while your usual staff (JavaScript) still deal with customers.
+
+**Gotchas:**
+- Wasm is not automatically faster. The engine already optimizes hot JavaScript well, and many small calls or string copies across the boundary can cancel the gain. Measure both.
+- instantiateStreaming rejects with a TypeError if the server does not send Content-Type: application/wasm, and a 404 on the .wasm file fails the same way.
+- A strict Content-Security-Policy blocks compilation with a CompileError unless script-src includes 'wasm-unsafe-eval'.
+- Wasm cannot touch the DOM directly; it goes through JavaScript. A long Wasm call on the main thread freezes the page and hurts INP, so run heavy work in a Web Worker.
+- Threads need SharedArrayBuffer, which only works on cross-origin isolated pages (COOP and COEP headers). Languages that bring their own runtime, such as Go or .NET, add a large download.
+
+**Standard or tool:** W3C WebAssembly specification. Supported in all current major browsers. It also runs outside the browser, for example on some edge platforms and server runtimes.
+
 ### Accessibility tree (A11y tree)
 
 A simplified version of the page that the browser builds for assistive technology. It lists each meaningful element with its role (button, link), its name and its state. Screen readers and some AI agents read this instead of the pixels.

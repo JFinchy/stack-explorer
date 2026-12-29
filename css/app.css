@@ -797,3 +797,29 @@ html { scroll-padding-top: calc(var(--sticky-h, 170px) + 12px); }
   .sec-toggles { grid-template-columns: 1fr; }
   .sec-widgets { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* AI and Start here widgets */
+.jump-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-row, .need-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.need-list [aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.need-path { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.need-path > div { display: flex; flex-direction: column; padding: 8px 12px; border: 1.5px solid var(--line2); border-radius: var(--radius); min-width: 0; }
+.byte-list { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; }
+.byte-list code { font-family: var(--mono); }
+.field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.field input[type="text"] { font: inherit; color: inherit; background: var(--bg2); border: 1px solid var(--line2); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+.rank-list li.cut { opacity: .55; }
+.bench-list dt { font-weight: 600; margin-top: 10px; }
+.bench-list dd, .metric-list dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.metric-list dt { font-weight: 600; margin-top: 8px; }
+.tab-diagram { max-width: 1400px; margin: 8px 0 20px; min-width: 0; }
+/* the whole picture must be visible on wide screens; narrower ones keep full-size boxes and scroll */
+@media (min-width: 1000px) { .tab-diagram .sd-svg { min-width: 0 !important; width: 100%; height: auto; max-height: 560px; } }
+.tab-diagram > .mini-tabs { margin-bottom: 14px; }
+/* bands whose widgets are tall: keep their chips beside the heading */
+#band-ai-evals .band-diagram, #band-st-data .band-diagram { justify-content: flex-start; }
+.tab-diagram h2 { margin: 0 0 2px; text-wrap: balance; }
+.tab-diagram > p { margin: 0 0 10px; color: var(--faint); max-width: 70ch; }
+.meter { display: inline-block; width: 120px; height: 8px; margin-right: 8px; border-radius: 4px; background: var(--line); overflow: hidden; vertical-align: middle; }
+.meter > span { display: block; height: 100%; background: var(--accent); }
+.elo-table strong, .metric-list strong, .byte-list { font-variant-numeric: tabular-nums; }
