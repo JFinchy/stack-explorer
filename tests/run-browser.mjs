@@ -79,6 +79,16 @@ async function main() {
     check("keyboard: arrow keys move between tabs and update the hash", evalJs("location.hash") === "#system-design");
   }
 
+  // 3a. a deep link opened from outside lands on its target, below the sticky bars
+  if (!GROUPS.length || GROUPS.includes("links")) {
+    for (const width of [1440, 390]) {
+      await load("#frontend/widget:crp-simulator", width);
+      await sleep(900);
+      const at = evalJs(`(function(){ var d=document.querySelector('#panel-frontend [data-widget="crp-simulator"]'), r=d.getBoundingClientRect(); return [d.open, r.top >= App.stickyHeight() - 1, r.top < innerHeight / 2, location.hash].join('|') + ' top=' + Math.round(r.top) + ' sticky=' + App.stickyHeight(); })()`);
+      check(`links: a widget link works on first load at ${width}px`, String(at).startsWith("true|true|true|#frontend/widget:crp-simulator"), at);
+    }
+  }
+
   // 3b. Listen buttons with real clicks (a scripted click is not a user gesture, so play() would be refused)
   if (!GROUPS.length || GROUPS.includes("audio")) {
     const wav = path.join(ROOT, "audio", "tab-delivery.wav");   // git-ignored; removed again below

@@ -38,6 +38,15 @@ An animated request flow through a modern AWS architecture, laid out top to bott
 
 ![Every node opens a seven-section explainer: plain English, why it exists, analogy, connections, config example, gotchas and the GCP equivalent](docs/screenshots/node-modal.png)
 
+### Links to one widget or question
+
+Add `/widget:<id>` to a tab's address to open that widget, or `/question:<name>` for a design question:
+
+- `index.html#frontend/widget:crp-simulator`
+- `index.html#system-design/question:url-shortener`
+
+Widget ids are the keys of `CATALOG.widgets`; a question's name is its id without `q-`. If the target doesn't exist, the tab opens as usual.
+
 ### System design (`#system-design`)
 
 Twelve classic interview-style questions mapped onto the same stack: URL shortener, rate limiter, news feed, chat, notifications, file upload, video streaming, typeahead, ride-hailing, ticket booking, payments and leaderboard.

@@ -31,8 +31,8 @@ CATALOG.addQuestionDiagrams({
         { from: "cdn", to: "api", tag: "EDGE MISS", kind: "default", text: "Not in the edge cache yet: ask the API" },
         { from: "api", to: "cache", tag: "DAX LOOKUP", kind: "accent", text: "Look up the code in DAX: about 1 ms on a hit" },
         { from: "cache", to: "db", tag: "MISS → DB", kind: "async", text: "On a miss, DAX reads DynamoDB and keeps the result" },
-        { from: "api", to: "cdn", tag: "302 + TTL", kind: "async", text: "302 redirect with a Cache-Control lifetime" },
-        { from: "cdn", to: "user", tag: "302 REDIRECT", kind: "link", text: "Redirect to the long URL; popular links are now answered at the edge" }
+        { from: "api", to: "cdn", tag: "302 + TTL", kind: "async", text: "302 redirect with a short s-maxage and max-age=0: CloudFront may reuse it, the browser asks again" },
+        { from: "cdn", to: "user", tag: "302 REDIRECT", kind: "link", text: "Redirect to the long URL; popular links are now answered at the edge, and clicks are counted from CloudFront's logs" }
       ] }
     ]
   },
