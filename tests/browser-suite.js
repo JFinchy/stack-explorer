@@ -467,6 +467,44 @@
     App.switchTab("infra");
   });
 
+  T("links", "deep links open a widget or question and keep their address", function () {
+    reset(); App.switchTab("start");
+    function go(hash) { location.hash = hash; return wait(150); }
+    var W = '#panel-frontend details.widget[data-widget="crp-simulator"]';
+    App.state.widget["open:crp-simulator"] = false; // closed earlier by the reader
+    return go("#frontend/widget:crp-simulator").then(function () {
+      eq(App.state.tab, "frontend", "tab");
+      ok($(W).open, "widget opened");
+      eq(location.hash, "#frontend/widget:crp-simulator", "address kept");
+      ok($(W).contains(document.activeElement), "focus on the widget");
+      var top = $(W).getBoundingClientRect().top;
+      ok(top >= 0 && top < innerHeight / 2, "scrolled into view: " + top);
+      App.switchTab("frontend");
+      eq(location.hash, "#frontend", "choosing the tab clears the target");
+      return go("#system-design/question:url-shortener");
+    }).then(function () {
+      eq(App.state.tab, "system-design", "question tab");
+      ok($("#q-url-shortener").open, "question opened");
+      eq(location.hash, "#system-design/question:url-shortener", "question address kept");
+      $("#q-url-shortener").open = false;
+      return go("#frontend/widget:nope");
+    }).then(function () {
+      eq(App.state.tab, "frontend", "unknown widget opens its tab");
+      eq(location.hash, "#frontend", "and drops the bad target");
+      return go("#delivery/widget:crp-simulator");
+    }).then(function () {
+      eq(App.state.tab, "delivery", "a widget from another tab isn't opened");
+      return go("#frontend/widget:constructor");
+    }).then(function () {
+      eq(App.state.tab, "frontend", "built-in property names aren't widgets");
+      return go("#nonsense/widget:crp-simulator");
+    }).then(function () {
+      eq(App.state.tab, "start", "unknown tab opens Start");
+      eq(location.hash, "", "landing address");
+      App.switchTab("infra");
+    });
+  });
+
   // ======================= FRONTEND =======================
   function fe() { return App.views.frontend; }
   function feChip(id) { return $('#panel-frontend [data-node="' + id + '"]'); }
