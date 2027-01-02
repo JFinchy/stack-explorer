@@ -17,6 +17,50 @@
     return h("span.meter", { "aria-hidden": "true" }, h("span", { style: { width: Math.round(Math.max(0, Math.min(1, x)) * 100) + "%" } }));
   }
 
+  // ---------- shared with widgets-computers.js and widgets-llm.js ----------
+  // Controls are built once and only the output is repainted, so a slider keeps its grip while you drag it.
+  function choose(label, key, options, get, set) {
+    var group = h("div.need-list", { role: "group", "aria-label": label }, h("span.muted", null, label));
+    options.forEach(function (o) {
+      group.appendChild(h("button.btn.small", { type: "button", "aria-pressed": get() === o[0] ? "true" : "false", "data-focus-key": key + ":" + o[0], onclick: function (e) {
+        group.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", b === e.currentTarget ? "true" : "false"); });
+        set(o[0]);
+      } }, o[1]));
+    });
+    return group;
+  }
+  /** Phones get their own, narrower drawing instead of one you have to scroll sideways. */
+  function narrow() { return root.innerWidth <= 560; }
+  if (root.matchMedia) root.matchMedia("(max-width: 560px)").addEventListener("change", function () { App.emit({ type: "widget" }); });
+  var sayTimer = null;
+  /** Read out the widget's conclusion once the slider has been still for a moment. */
+  function sayResult(from) {
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(function () { var box = from.closest(".widget-body"), say = box && box.querySelector(".lab-say"); if (say) App.announce(say.textContent); }, 600);
+  }
+  function slider(key, min, max, step, get, set, text, name) {
+    var out = h("span.lab-slider-text", null, text(get()));
+    var input = h("input", { type: "range", min: String(min), max: String(max), step: String(step), value: String(get()), "data-focus-key": key, "aria-label": name || null, "aria-valuetext": text(get()),
+      oninput: function (e) { set(+e.target.value); out.textContent = text(get()); e.target.setAttribute("aria-valuetext", text(get())); sayResult(e.target); } });
+    return h("label.field", null, out, input);
+  }
+  /** An SVG figure in the editorial skin. draw(svg, S, arrow) where arrow(kind) is a marker url. */
+  function fig(id, w, ht, title, desc, draw) {
+    var S = root.SVGH;
+    var svg = S.el("svg", { viewBox: "0 0 " + w + " " + ht, "class": "dd-svg" + (narrow() ? " narrow" : ""), role: "img", "aria-labelledby": id + "-t " + id + "-d", style: "min-width:" + (w <= 400 ? 260 : Math.min(w, 560)) + "px" });
+    S.el("title", { id: id + "-t", text: title }, svg);
+    S.el("desc", { id: id + "-d", text: desc }, svg);
+    var defs = S.el("defs", null, svg);
+    ["muted", "link", "accent"].forEach(function (k) {
+      var m = S.el("marker", { id: id + "-m-" + k, viewBox: "0 0 8 6", refX: 7, refY: 3, markerWidth: 8, markerHeight: 6, markerUnits: "userSpaceOnUse", orient: "auto", "class": "dd-m-" + k }, defs);
+      S.el("polygon", { points: "0 0, 8 3, 0 6" }, m);
+    });
+    S.el("rect", { width: "100%", height: "100%", "class": "dd-paper" }, svg);
+    draw(svg, S, function (k) { return "url(#" + id + "-m-" + k + ")"; });
+    return h("div.dd-fig", null, h("div.dd-svg-scroll", null, svg));
+  }
+  App.lab = { ws: ws, learn: learn, meter: meter, choose: choose, slider: slider, fig: fig, narrow: narrow };
+
   // ---------- pure functions (tested in the browser suite) ----------
   /** relevant: booleans in ranked order; total: relevant chunks that exist in the whole index. */
   App.retrievalMetrics = function (relevant, k, total) {

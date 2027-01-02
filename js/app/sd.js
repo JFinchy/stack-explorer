@@ -75,10 +75,15 @@
     return g;
   }
 
+  /** How long a step stays up during Play all: about 200 words a minute, plus a moment to look at the drawing. */
+  App.readingTime = function (text) { return Math.max(3000, 1500 + text.split(/\s+/).length * 300); };
+
   var activeStop = null;
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden" && activeStop) activeStop();
   });
+  // closing the card that holds the playing diagram stops it at once ("toggle" does not bubble, so listen on the way down)
+  document.addEventListener("toggle", function (e) { if (activeStop && !e.target.open && e.target.contains(activeStop.wrap)) activeStop(); }, true);
   App.stopSD = function () { if (activeStop) activeStop(); };
   App.stopStepDiagrams = App.stopSD;
 
@@ -141,7 +146,7 @@
         var path = SVGH.el("path", { d: e.d, fill: "none", "class": "sd-edge-path kind-" + (e.kind || "default") }, g);
         var lg = SVGH.el("g", { "class": "sd-edge-lbl" }, g);
         SVGH.el("rect", { x: e.label.x, y: e.label.y, width: e.label.w, height: e.label.h, rx: 2, "class": "sd-lbl-mask" }, lg);
-        SVGH.el("text", { x: e.label.x + e.label.w / 2, y: e.label.y + 11, "text-anchor": "middle", "class": "sd-lbl-text" }, lg).textContent = e.label.text;
+        SVGH.el("text", { x: e.label.x + e.label.w / 2, y: e.label.y + 12, "text-anchor": "middle", "class": "sd-lbl-text" }, lg).textContent = e.label.text;
         edges.push({ g: g, path: path, from: e.from, to: e.to });
       });
 
@@ -163,12 +168,12 @@
         SVGH.el("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 6, "class": "sd-node-mask" }, g);
         SVGH.el("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 6, "class": "sd-node-box" }, g);
         var tagStr = n.tag || "SVC";
-        var tagW = Math.max(32, Math.ceil((tagStr.length * 7 * 0.74 + 12) / 4) * 4);
-        SVGH.el("rect", { x: b.x + 8, y: b.y + 7, width: tagW, height: 12, rx: 2, "class": "sd-tag-box" }, g);
-        SVGH.el("text", { x: b.x + 8 + tagW / 2, y: b.y + 16, "text-anchor": "middle", "class": "sd-tag-text" }, g).textContent = tagStr;
+        var tagW = Math.max(32, Math.ceil((tagStr.length * 6.2 + 10) / 4) * 4);
+        SVGH.el("rect", { x: b.x + 8, y: b.y + 7, width: tagW, height: 14, rx: 2, "class": "sd-tag-box" }, g);
+        SVGH.el("text", { x: b.x + 8 + tagW / 2, y: b.y + 17.5, "text-anchor": "middle", "class": "sd-tag-text" }, g).textContent = tagStr;
         g.appendChild(makeGlyph(n.glyph, b.x + b.w - 22, b.y + 6));
-        SVGH.el("text", { x: b.cx, y: b.y + 39, "text-anchor": "middle", "class": "sd-node-name" }, g).textContent = n.label;
-        if (n.sub) SVGH.el("text", { x: b.cx, y: b.y + 54, "text-anchor": "middle", "class": "sd-node-sub" }, g).textContent = n.sub;
+        SVGH.el("text", { x: b.cx, y: b.y + 41, "text-anchor": "middle", "class": "sd-node-name" }, g).textContent = n.label;
+        if (n.sub) SVGH.el("text", { x: b.cx, y: b.y + 57, "text-anchor": "middle", "class": "sd-node-sub" }, g).textContent = n.sub;
         if (hasModal) {
           g.addEventListener("click", function () { App.Modal.open(n.node, { opener: g, layer: C.nodes[n.node].layer }); });
           g.addEventListener("keydown", function (ev) {
@@ -226,17 +231,22 @@
         e.g.setAttribute("class", "sd-edge " + k);
         e.path.setAttribute("marker-end", "url(#sd-m-" + k + "-" + q.id + ")");
       });
+      // boxes this flow never visits step back, so the eye stays on the ones it does
+      var used = {}; f.steps.forEach(function (s) { used[s.from] = used[s.to] = true; });
       Object.keys(ui.pic.nodes).forEach(function (id) {
         var g = ui.pic.nodes[id];
-        var base = g.getAttribute("class").replace(/\s*\blit\b/g, "");
+        var base = g.getAttribute("class").replace(/\s*\b(lit|unused)\b/g, "");
         var isLit = id === f.steps[cur].from || id === f.steps[cur].to;
-        g.setAttribute("class", base + (isLit ? " lit" : ""));
+        g.setAttribute("class", base + (isLit ? " lit" : "") + (used[id] ? "" : " unused"));
       });
       Array.prototype.forEach.call(ui.list.children, function (li, i) {
         li.className = i === cur ? "current" : "";
         if (i === cur) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
       });
       ui.count.textContent = "Step " + (cur + 1) + " of " + n;
+      var s = f.steps[cur];
+      ui.now.innerHTML = "";
+      ui.now.appendChild(h("span", null, h("span.sd-now-n", null, String(cur + 1)), h("strong", null, label(s.from) + " → " + label(s.to) + ": "), s.text));
       pan();
       ui.prev.disabled = cur === 0; ui.next.disabled = cur === n - 1;
       // a button that just became disabled cannot keep focus: hand it to its partner
@@ -259,6 +269,9 @@
             onclick: function () { st.flow = fl.id; st.step = 0; build(); update(keyPrefix + "-flow:" + q.id + ":" + fl.id); App.announce(fl.label + ", " + fl.steps.length + " steps."); } }, fl.label);
         })),
         h("div.sd-step-ctl", null, ui.prev, ui.count, ui.next, ui.play)));
+      // the current step sits above the drawing so both fit on one screen; the list below repeats it for screen readers
+      ui.now = h("p.sd-now", { "aria-hidden": "true" });
+      wrap.appendChild(ui.now);
       ui.scroll = h("div.sd-svg-scroll", null, ui.pic.svg);
       wrap.appendChild(ui.scroll);
       // fires when the box first gets a size (hidden tab, closed card) and on rotation
@@ -282,16 +295,16 @@
       if (activeStop && activeStop !== stop) activeStop();
       stop();
       playing = true;
-      activeStop = stop;
+      activeStop = stop; stop.wrap = wrap;
       st.step = 0; update(null); say(0);
       ui.play.textContent = "■ Stop"; ui.play.setAttribute("aria-pressed", "true");
       function tick() {
         if (!playing || !document.body.contains(wrap) || (wrap.closest && wrap.closest("details:not([open])")) || App.state.tab !== tabId || st.step >= f.steps.length - 1) { stop(); return; }
         st.step++; update(null); say(st.step);
         if (st.step >= f.steps.length - 1) { stop(); return; }
-        timer = setTimeout(tick, 2200);
+        timer = setTimeout(tick, App.readingTime(f.steps[st.step].text));
       }
-      if (f.steps.length > 1) timer = setTimeout(tick, 2200);
+      if (f.steps.length > 1) timer = setTimeout(tick, App.readingTime(f.steps[0].text));
       else stop();
     }
     build(); update(null);
@@ -350,7 +363,8 @@
         h("section", { "aria-labelledby": "sd-q-title" }, h("h2#sd-q-title", { style: { marginBottom: "8px" } }, "Questions"), h("div.q-grid", null, qs.map(function (id) { return questionCard(C.questions[id]); }))),
         h("section", { "aria-labelledby": "band-title-building-blocks", id: "band-building-blocks" },
           h("div.intro-head", null, h("h2#band-title-building-blocks", { tabindex: "-1", style: { marginBottom: "4px" } }, "Building blocks"),
-            App.audioButton ? App.audioButton("sd-building-blocks", "Building blocks") : null),
+            App.audioButton ? App.audioButton("sd-building-blocks", "Building blocks") : null,
+            App.Cards.deckButton(C.layers.filter(function (l) { return l.id === "building-blocks"; })[0])),
           h("p.muted", { style: { marginTop: 0 } }, "Reusable techniques that answer most questions. Each opens the same seven-section explainer."),
           h("div.block-grid", null, blocks.map(function (id) {
             var n = C.nodes[id];

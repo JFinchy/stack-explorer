@@ -764,7 +764,7 @@
     reset();
     var ids = {};
     C.tabs.map(function (t) { return t.id; }).forEach(function (t) { App.switchTab(t); $$("#panel-" + t + " [data-audio]").forEach(function (b) { ids[b.getAttribute("data-audio")] = true; }); });
-    eq(Object.keys(ids).length, 76, "76 distinct audio ids (Start here adds 8, AI 10, Security secrets 1; the Kubernetes band shows only with EKS; Security adds tab + blocks + 8 scenarios)");
+    eq(Object.keys(ids).length, 95, "95 distinct audio ids (Start here adds 8, Computers 7, Containers 7, AI and LLMs 15, Security secrets 1; the Kubernetes band shows only with EKS; Security adds tab + blocks + 8 scenarios)");
     ok(ids["tab-delivery"] && ids["infra-clients"] && ids["infra-private-access"] && ids["fe-connection"] && ids["sd-payments"] && ids["fe-rendering"] && ids["dl-ci"], "sample ids present");
     ok(ids["tab-security"] && ids["sec-sec-blocks"] && ids["sec-xss"] && ids["sec-ssrf-imds"] && ids["sec-supply-chain"], "security ids present");
     ok(!ids["infra-realtime"], "real-time shares the Clients audio");
@@ -1285,23 +1285,199 @@
   T("learn", "choosing Google Cloud does not break tabs without cloud names", function () {
     reset();
     $('#cloud-toggle [data-cloud="gcp"]').click();
-    ["start", "frontend", "delivery", "ai"].forEach(function (t) { App.switchTab(t); ok($("#panel-" + t + " .band"), t + " still renders"); });
+    ["start", "frontend", "delivery", "ai", "llm"].forEach(function (t) { App.switchTab(t); ok($("#panel-" + t + " .band"), t + " still renders"); });
     reset();
   });
 
   T("learn", "serving widgets and the inference picture", function () {
     eq(App.batchRates(1).each, 30, "one request"); eq(App.batchRates(3).each, 20, "three requests"); eq(App.batchRates(3).total, 60, "total doubles");
     eq(App.servingFit(70, 2, 80).gpus, 2, "70B at 16-bit needs two"); eq(App.servingFit(70, 1, 80).gpus, 1, "8-bit fits");
-    reset(); App.switchTab("ai");
-    var P = $("#panel-ai");
+    reset(); App.switchTab("llm");
+    var P = $("#panel-llm");
     $$("details.widget", P).forEach(function (d) { d.open = true; });
     $('[data-focus-key="fit:size:405"]', P).click();
     eq($('[data-fit="result"]', P).getAttribute("data-gpus"), "11", "405B at 16-bit on 80 GB");
     $('[data-picture="ai-inference"]', P).click();
-    eq($(".tab-diagram h2", $("#panel-ai")).textContent, "Inside the model service", "picture switched");
-    eq($$(".tab-diagram .sd-steps li", $("#panel-ai")).length, 8, "eight steps for one reply");
+    eq($(".tab-diagram h2", P).textContent, "Inside the model service", "picture switched");
+    eq($$(".tab-diagram .sd-steps li", P).length, 8, "eight steps for one reply");
+    App.switchTab("ai");
     App.setPick("ai-surface", "ai-desktop");
     eq($(".tab-diagram h2", $("#panel-ai")).textContent, "Three places to work with AI", "choosing where you work returns to that picture");
+    reset();
+  });
+
+  T("learn", "Computers tab: route, both pictures and links between picture and band", function () {
+    reset(); App.switchTab("computers");
+    var v = App.views.computers; v.pause();
+    eq(location.hash, "#computers", "address");
+    ok(v.plan.forward.some(function (h) { return h.node === "pc-server"; }), "a page request reaches the server");
+    App.state.scenarios.computers = "app"; App.emit({ type: "scenario" });
+    ok(!JSON.stringify(v.plan).match(/"pc-isp"/), "opening an app stays off the network");
+    $('[data-see-picture="computers-network"]', $("#panel-computers")).click();
+    eq($(".tab-diagram h2", $("#panel-computers")).textContent, "Out to the rest of the world", "band link switches the picture");
+    eq(document.activeElement.getAttribute("data-picture"), "computers-network", "focus lands on the picture");
+    $("[data-read-band]", $("#panel-computers")).click();
+    eq(document.activeElement.id, "band-title-pc-home", "picture links back to its band");
+    reset();
+  });
+
+  T("learn", "Computers widgets compute correctly", function () {
+    var end = App.cpuState(15);
+    eq(end.mem[12], 12, "7 + 5 stored"); ok(end.done, "halted"); eq(App.cpuState(99).pc, 5, "stays halted");
+    eq(App.humanTime(100), "1.7 minutes", "RAM in human time"); eq(App.humanTime(1), "1 second", "L1 in human time");
+    eq(App.netTime(5570, 100, 0.1).wait.toFixed(1), "167.1", "three round trips"); eq(App.netTime(50, 100, 3).pour, 240, "3 MB at 100 Mbit/s");
+    eq(App.packetView("switch").filter(function (p) { return p.does; }).length, 2, "a switch reads only the outer label");
+    eq(App.packetView("router").filter(function (p) { return p.id === "http"; })[0].does, "", "a router cannot read the message");
+    reset(); App.switchTab("computers");
+    var P = $("#panel-computers");
+    for (var i = 0; i < 15; i++) $('[data-focus-key="cpu:step"]', P).click();
+    eq($('[data-cpu="result"]', P).getAttribute("data-answer"), "12", "stepping reaches the answer");
+  });
+
+  T("learn", "Containers tab: route, pictures, and the jump that reveals the EKS band", function () {
+    reset(); App.switchTab("containers");
+    var v = App.views.containers; v.pause();
+    eq(v.plan.segments[0].hops.slice(-1)[0].node, "kb-kubelet", "ends on a machine");
+    App.state.scenarios.containers = "laptop"; App.emit({ type: "scenario" });
+    eq(v.plan.segments[0].hops.slice(-1)[0].node, "ct-container", "laptop route ends in a container");
+    $('[data-see-picture="containers-k8s"]', $("#panel-containers")).click();
+    eq($$(".tab-diagram .sd-diag .mini-tabs button", $("#panel-containers")).length, 4, "four Kubernetes flows");
+    $('#band-ct-k8s [data-jump="infra"]').click();
+    eq(App.state.stack.picks.compute, "eks", "jump picks EKS"); ok($("#band-kubernetes"), "so the band exists");
+    reset();
+  });
+
+  T("learn", "Containers widgets compute correctly", function () {
+    eq(App.layerBuild("bad", "code").secs, 58, "bad order reinstalls"); eq(App.layerBuild("good", "code").secs, 13, "good order does not");
+    eq(App.layerBuild("good", "deps").secs, 59, "a new dependency reinstalls"); eq(App.layerBuild("good", "none").secs, 0, "no change is free");
+    function settle(st) { for (var i = 0; i < 12; i++) st = App.cluster.step(st).st; return st; }
+    function running(st) { return st.pods.filter(function (p) { return p.state === "Running" && st.down.indexOf(p.node) === -1; }).length; }
+    var st = App.cluster.start(); st.pods.shift(); eq(running(settle(st)), 3, "a deleted pod comes back");
+    st = App.cluster.start(); st.down = ["B"]; st = settle(st); eq(running(st), 3, "survives losing a node"); ok(st.pods.every(function (p) { return p.node !== "B"; }), "moved off B");
+    st.want = 1; eq(settle(st).pods.length, 1, "scales down"); st.want = 2; st.down = ["A", "B", "C"]; eq(running(settle(st)), 0, "nowhere to run");
+    eq(App.placePods(7, 1.5, 1).pending, 1, "two per node by CPU"); eq(App.placePods(24, 0.25, 1).pending, 0, "24 small pods fit exactly");
+    ok(App.podStatuses.every(function (x) { return C.nodes[x[5]]; }), "every status links to an explainer");
+    reset(); App.switchTab("containers");
+    var P = $("#panel-containers");
+    $('[data-focus-key="rec:nodeB"]', P).click();
+    eq(document.activeElement.getAttribute("data-focus-key") || "rec:nodeB", "rec:nodeB", "focus stays usable");
+    eq($('[data-cluster="result"]', P).getAttribute("data-running"), "2", "one lost");
+    for (var k = 0; k < 4; k++) $('[data-focus-key="rec:act"]', P).click();
+    eq($('[data-cluster="result"]', P).getAttribute("data-running"), "3", "healed in four decisions");
+    reset();
+  });
+
+  T("learn", "tokenizer, attention, sampling and training compute correctly", function () {
+    var B = App.bpe, t = B.train(B.SAMPLE, 4);
+    eq(t.merges.map(function (m) { return B.show(m.id, t.merges); }).join(), "es,est,lo,low", "merge order");
+    eq(t.merges[0].count, 9, "e+s appears nine times");
+    eq(B.encode("lowest", t.merges).join(), "259,257", "unseen word becomes low + est");
+    ["lowest", "caf\u00e9 \ud83d\ude42", ""].forEach(function (x) {
+      var bytes = [].concat.apply([], B.encode(x, t.merges).map(function (id) { return B.bytesOf(id, t.merges); }));
+      eq(new TextDecoder().decode(new Uint8Array(bytes)), x, "round trip");
+    });
+    for (var i = 0; i < 7; i++) ["who", "what", "prev"].forEach(function (k) {
+      var row = App.attention(k, i);
+      eq(row.length, i + 1, "no looking ahead"); ok(Math.abs(row.reduce(function (s, r) { return s + r.weight; }, 0) - 1) < 1e-9, "shares add up to 1");
+    });
+    ok(App.attention("who", 4)[1].weight > 0.8, "it looks at cat");
+    var L = [5, 4.2, 3.4, 3, 2.4, 1, 0.5];
+    eq(App.sampleDist(L, 1, 1)[0].p.toFixed(2), "0.53", "matches the text"); eq(App.sampleDist(L, 0, 1)[0].final, 1, "temperature 0 is greedy");
+    eq(App.sampleDist(L, 1, 0.7).filter(function (x) { return x.kept; }).length, 2, "top-p cuts the tail");
+    var m = App.tinyModel(), before = m.loss();
+    for (i = 0; i < 2000; i++) m.step(2);
+    eq(before.toFixed(2), "1.79", "untrained loss is ln 6"); ok(m.loss() < 0.285 && m.loss() > 0.274, "approaches the best possible, got " + m.loss());
+    ok(Math.abs(m.probs(0)[1] - 2 / 3) < 0.02, "cat after the: two in three");
+  });
+
+  T("learn", "eval charts compute correctly", function () {
+    eq(App.passRange(0.8, 100).map(function (x) { return Math.round(x * 100); }).join(), "71,87", "range at 100");
+    eq(App.gapIsReal(0.8, 0.84, 100), false, "4 points at 100 is noise"); eq(App.gapIsReal(0.8, 0.84, 1600), true, "4 points at 1600 is real");
+    var j = App.judgeStats([[9, 1], [2, 0], [8, 0], [3, 1]], 5);
+    eq([j.tp, j.tn, j.fp, j.fn].join(), "1,1,1,1", "confusion"); eq(j.kappa, 0, "chance agreement");
+    var r = App.triesPass(0.5, 2); eq(r.once, 0.75, "at least once"); eq(r.every, 0.25, "every time");
+    reset(); App.switchTab("ai");
+    var P = $("#panel-ai"), sl = $('[data-focus-key="noise:n"]', P);
+    sl.value = "6"; sl.dispatchEvent(new Event("input", { bubbles: true }));
+    eq($('[data-noise="result"]', P).getAttribute("data-real"), "true", "more examples settle it");
+    ok(sl.isConnected, "the slider survives the repaint, so dragging works");
+    eq($$(".tab-diagram [data-picture]", P).length, 2, "two pictures here; the four about the model are on LLMs");
+    reset();
+  });
+
+  T("learn", "LLMs tab: the route makes one token and every picture opens", function () {
+    reset(); App.switchTab("llm");
+    var v = App.views.llm, P = $("#panel-llm"); v.pause();
+    eq(v.plan.segments[0].hops.map(function (x) { return x.node; }).join(), "llm-tokenizer,llm-embedding,llm-attention,llm-mlp,llm-stack,llm-logits,llm-sampling", "route order");
+    ["ai-tokenizer", "ai-transformer", "ai-training", "ai-inference"].forEach(function (k) {
+      $('[data-picture="' + k + '"]', P).click();
+      eq($(".tab-diagram h2", P).textContent, C.tabDiagrams[k].title, k);
+    });
+    ok($('.rail [data-node="llm-hallucination"]', P), "what a model is stays in view at the side");
+    reset();
+  });
+
+  T("learn", "widgets say what their numbers mean", function () {
+    eq(App.netVerdict({ wait: 90, pour: 10 }), "wait", "mostly waiting"); eq(App.netVerdict({ wait: 10, pour: 90 }), "pour", "mostly pouring"); eq(App.netVerdict({ wait: 55, pour: 45 }), "both", "a close call is not a verdict");
+    var L = [5, 4.2, 3.4, 3, 2.4, 1, 0.5], say = function (t, p) { return App.sampleSays(t, p, App.sampleDist(L, t, p)); };
+    ok(/unchanged/.test(say(1, 1)), "only 1 and 1 change nothing"); ok(!/unchanged/.test(say(1, 0.7)) && /Top-p then removes/.test(say(1, 0.7)), "top-p is named when it cuts");
+    ok(!/keyboard/.test(say(1.5, 0.5)), "a token that was cut has no chance"); ok(/keyboard/.test(say(2, 1)), "and has one when it was not");
+    ["containers", "llm", "ai", "computers"].forEach(function (t) {
+      App.switchTab(t);
+      $$("#panel-" + t + " details.widget").forEach(function (d) { d.open = true; });
+      $$("#panel-" + t + ' .widget-body input[type="range"]').forEach(function (r) { ok(r.getAttribute("aria-label") || r.labels.length, t + ": slider without a name " + r.getAttribute("data-focus-key")); });
+    });
+    reset();
+  });
+
+  T("cards", "a card shows a picture, pros and cons, and links that go deeper", function () {
+    reset(); App.switchTab("start");
+    App.Modal.open("st-database");
+    ok($("#modal .card-pic"), "picture");
+    ok($$('#modal [data-deeper^="db-"]').length >= 9, "nine kinds of database");
+    $('#modal [data-deeper="db-document"]').click();
+    ok(/Document database/.test($("#modal-title").textContent), "one level down");
+    ok($("#modal .pros li") && $("#modal .cons li"), "pros and cons");
+    $('#modal [data-deeper="db-relational"]').click();
+    $('#modal [data-deeper="db-transactions"]').click();
+    eq($$("#modal .card-trail [data-trail]").length, 3, "the trail remembers the way");
+    $('#modal [data-trail="0"]').click();
+    ok(/Database/.test($("#modal-title").textContent) && !$("#modal .card-trail"), "and leads back to the start");
+    App.Modal.close();
+    App.Modal.open("sqs");
+    ok($('#modal [data-choice="sqs"]') && $('#modal [data-deeper="msk"]'), "cards from a choice show their pros and cons and the other options");
+    App.Modal.close(); reset();
+  });
+
+  T("cards", "every card picture draws, and no card links to itself", function () {
+    Object.keys(C.nodes).forEach(function (id) {
+      var n = C.nodes[id];
+      if (n.pic && App.Cards.picture(n)) { var el = App.Cards.picture(n); ok(el.textContent.trim().length > 3, id + " picture is empty"); ok(el.textContent.indexOf("*") === -1, id + " shows a stray *"); }
+      App.Cards.groups(n).forEach(function (g) { g.items.forEach(function (it) { ok(C.nodes[it.id] && it.id !== id, id + " -> " + it.id); }); });
+    });
+  });
+
+  T("cards", "flashcards: covered, uncover, score, go over the missed ones", function () {
+    reset(); App.switchTab("start");
+    App.Modal.openDeck(["ds-hash", "ds-btree", "ds-log"], "Three shapes");
+    var text = C.nodes["ds-hash"].plainEnglish;
+    ok($('#modal [data-flash="covered"]') && $("#modal").textContent.indexOf(text) === -1, "the answer is not on the page while covered");
+    $("#modal [data-flash-hint]").click(); ok($("#modal .flash-hint"), "hint");
+    $("#modal [data-flash-show]").click(); ok($("#modal").textContent.indexOf(text) !== -1, "uncovered");
+    ok(document.activeElement.hasAttribute("data-flash-knew"), "focus moves on, so Enter is enough");
+    $("#modal [data-flash-knew]").click();
+    $("#modal [data-flash-show]").click(); $("#modal [data-flash-full]").click();
+    eq($$("#modal [data-section]").length, 7, "the full card is one click away");
+    $("#modal [data-flash-toggle]").click();
+    $("#modal [data-flash-show]").click(); $("#modal [data-flash-missed]").click();
+    $("#modal [data-flash-skip]").click();
+    ok(/You knew 1 of 3/.test($("#modal").textContent), "score");
+    $("#modal [data-flash-main]").click();
+    ok(/Card 1 of 2/.test($("#modal").textContent), "only the missed ones again");
+    $("#modal [data-flash-toggle]").click();
+    eq($$("#modal [data-section]").length, 7, "switching off shows the card"); eq(App.state.flash, false, "and stays off");
+    App.Modal.close();
+    ok($('#panel-start [data-flash-deck="st-data"]'), "bands have a deck");
     reset();
   });
 

@@ -14,7 +14,10 @@ js/catalog/structure-frontend.js same for the Frontend tab (Phase 5)
 js/catalog/structure-delivery.js same for the Delivery tab, plus readiness stages/items live in structure-readiness.js
 js/catalog/structure-security.js same for the Security tab (sec-blocks layer, security widgets, hardening items)
 js/catalog/structure-start.js  same for the Start here tab
+js/catalog/structure-computers.js same for the Computers tab
+js/catalog/structure-containers.js same for the Containers tab
 js/catalog/structure-ai.js     same for the AI tab
+js/catalog/structure-llm.js    same for the LLMs tab
 js/catalog/examples.js           worked examples (Opus)
 js/catalog/content/*.js          one file per content agent (sec-*.js for Security scenarios, diagrams, building blocks, layer attacks)
 ```
@@ -26,7 +29,7 @@ js/catalog/content/*.js          one file per content agent (sec-*.js for Securi
 | field | type | rule |
 |---|---|---|
 | `id` | string | kebab-case, equals its key **(checked)** |
-| `tab` | `"infra"` \| `"system-design"` \| `"frontend"` \| `"delivery"` \| `"security"` \| `"start"` \| `"ai"` | **(checked)** |
+| `tab` | `"infra"` \| `"system-design"` \| `"frontend"` \| `"delivery"` \| `"security"` \| `"start"` \| `"computers"` \| `"containers"` \| `"ai"` \| `"llm"` | **(checked)** |
 | `layer` | layer id | must exist in `CATALOG.layers` **(checked)**. This is the node's *home* for the concept index; the diagram position comes from layer `rows`. |
 | `kind` | `"component"` \| `"wall"` \| `"pattern"` | **(checked)**. component = a real thing you deploy/run (solid border). wall = traffic filter you pass *through* (full-width hatched bar). pattern = a technique or idea (dotted border). |
 | `name` | string | full name, e.g. "Application Load Balancer" |
@@ -38,8 +41,8 @@ js/catalog/content/*.js          one file per content agent (sec-*.js for Securi
 | `connects` | `{ from: id[], to: id[] }` | upstream / downstream, every id resolves **(checked)**. Ids may point to other tabs. |
 | `config` | `{ format, title, value }` | `format`: `"yaml"` \| `"json"` \| `"code"`. For yaml/json `value` is an object (rendered as a collapsible, color-coded tree). For code, `value` is a string and add `lang`. **No real secrets, account ids or keys** – use `123456789012`, `example.com`, `EXAMPLE` **(checked)** |
 | `gotchas` | string[] | 2–5 items; at least one names an HTTP status or runtime error mode **(checked: ≥2)** |
-| `gcp` | `{ name, note }` | required for `tab` infra / system-design **(checked)**; forbidden on frontend/delivery/security/start/ai nodes **(checked)** — the modal keys section 7 off `!!standard && !gcp`, so a stray `gcp` silently flips it to "Google Cloud equivalent". `note`: one line on the meaningful difference. Patterns use the GCP way to do it. |
-| `standard` | `{ name, note }` | required for `tab` frontend / delivery / security / start / ai instead of `gcp` **(checked)**: the ecosystem / browser standard (frontend), tools and standards (delivery, ai), security standard and cloud controls (security), or where to go deeper (start). |
+| `gcp` | `{ name, note }` | required for `tab` infra / system-design **(checked)**; forbidden on frontend/delivery/security/start/computers/containers/ai/llm nodes **(checked)** — the modal keys section 7 off `!!standard && !gcp`, so a stray `gcp` silently flips it to "Google Cloud equivalent". `note`: one line on the meaningful difference. Patterns use the GCP way to do it. |
+| `standard` | `{ name, note }` | required for `tab` frontend / delivery / security / start / computers / containers / ai / llm instead of `gcp` **(checked)**: the ecosystem / browser standard (frontend), tools and standards (delivery, ai), security standard and cloud controls (security), or where to go deeper (start). |
 | `resources` | string[] | optional, CloudFormation types |
 | `inPath` | boolean | optional. `false` = not on the request path (dashed outline). |
 | `pathNote` | string | optional, short note shown on the chip. **Requires `inPath: false`** **(checked)** |
@@ -48,8 +51,27 @@ js/catalog/content/*.js          one file per content agent (sec-*.js for Securi
 | `appliesWhen` | Condition | optional. When it does not match, the chip is hidden and the modal explains which pick makes it apply. |
 | `option` | `{ summary, pros[], cons[], bestFor }` | **required when the node is an option of a `cards` picker** **(checked)**. pros/cons: 2–4 short items each. |
 | `alsoBlock` | boolean | optional, `kind: "pattern"` only. Also list this node in the System design building-block grid and allow questions to cite it (e.g. the infra `circuit-breaker`). **(checked)** |
+| `pic` | object | optional (set with `addCards`). Small picture on the card: exactly one of `flow`, `stack`, `split`, `rows`, `dots`, `line`, plus `cap` **(checked)**. See below. |
+| `choice` | `{ pros[], cons[], bestFor, avoid }` | optional (set with `addCards`). Pros and cons for a card that is not a picker option; 2+ of each **(checked)** |
+| `deeper` | `[{ title, items: [{ id, line }] }]` | optional (set with `addCards`). Linked cards, grouped; every id resolves and none is the card itself **(checked)** |
 | `extras` | object | optional widget data; shapes in §7 |
 | `review` | string[] | optional: claims you are not sure are correct today. Shown with a ⚑ flag in the modal. Prefer flagging over guessing. |
+
+### Cards (`CATALOG.addCards`)
+
+Extra card content lives in `js/catalog/content/cards-*.js`, loaded after the nodes:
+
+```js
+C.addCards({ "st-database": {
+  pic: { flow: ["Server|asks in a query", ">SELECT ...", "*Database|finds rows"], cap: "One line under the picture." },
+  choice: { pros: ["...", "..."], cons: ["...", "..."], bestFor: "...", avoid: "..." },
+  deeper: [["Kinds of database", ["db-relational|tables and links", "db-document|whole objects"]]]
+} });
+```
+
+In `pic`, `"Name|small text"` is a box, a leading `*` highlights it and a leading `>` labels the next arrow. `flow` has 2-6 boxes (`loop` adds a "repeats" line), `stack` 2-5 layers top first, `split` 2-3 columns `["Title", ["item"]]`, `rows` a header row plus up to five, `dots` `[x, y, label, highlighted]` on 320 x 150 with `links` `[from, to, highlighted]`, `line` values from 0 to 1.
+
+Config examples with `lang: "dockerfile"` may not put a comment after an instruction (Docker would read it as an argument), and any `postgres:` image must set a password **(checked)**.
 
 ### Writing style
 
@@ -86,7 +108,8 @@ Keys must be picker ids, `on` or `off`; values must resolve **(checked)**.
   showWhen: Condition,   // optional: the whole band hides when it does not match
   pickers: ["lb"],       // picker ids rendered in this band's controls
   widgets: ["dataloader"],
-  jumps: [{ tab: "infra", layer: "compute", label: "Compute" }], // optional links to other tabs; layer is optional, both must exist (checked)
+  jumps: [{ tab: "infra", layer: "compute", label: "Compute" }], // optional links to other tabs; layer is optional, both must exist (checked); pick: { compute: "eks" } sets pickers first
+  picture: { key: "ai-tokenizer", label: "..." }, // optional: button that opens this CATALOG.tabDiagrams entry at the top of the tab (checked)
   rows: [Row]
 }
 ```
@@ -121,9 +144,9 @@ The *stack* is `{ picks: { pickerId: optionId }, toggles: { toggleId: bool } }`.
 
 ## 5. Flows (`CATALOG.flows[id]`)
 
-One flow per animated diagram: `infra`, `fe-<persona>` for the Frontend tab, `delivery`, `start` and `ai`.
+One flow per animated diagram: `infra`, `fe-<persona>` for the Frontend tab, `delivery`, `start`, `computers`, `containers`, `ai` and `llm`.
 
-`CATALOG.tabDiagrams[tab]` (added with `addTabDiagrams`) is the step diagram at the top of the Start here and AI tabs (plus `ai-inference` on AI and `sec-secrets` on Security), in the same shape as a System design question diagram **(checked: same layout rules)**.
+`CATALOG.tabDiagrams[tab]` (added with `addTabDiagrams`) is the step diagram at the top of the Start here, Computers, Containers, AI and LLMs tabs (plus `computers-network`, `containers-k8s`; `ai-evals` on AI, `ai-tokenizer`, `ai-transformer`, `ai-training` and `ai-inference` on LLMs, and `sec-secrets` on Security), in the same shape as a System design question diagram **(checked: same layout rules)**.
 
 ```js
 CATALOG.flows.infra = {

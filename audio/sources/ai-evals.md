@@ -2,17 +2,23 @@
 
 > Audio id: `ai-evals`. Save the NotebookLM audio as `audio/ai-evals.m4a` (or .mp3 / .wav).
 >
-> Suggested NotebookLM prompt: Explain this to a curious developer who is new to the topic. Plain English, concrete examples, one analogy per idea. Say why each piece exists and what goes wrong without it. No sales talk, no product comparisons beyond what the source says. About 8–12 minutes. Focus on aI output varies from run to run, so you measure it over many examples. The ten follow newsletter.systemdesign.one #212; human review is the check on the judge.
+> Suggested NotebookLM prompt: Explain this to a curious developer who is new to the topic. Plain English, concrete examples, one analogy per idea. Say why each piece exists and what goes wrong without it. No sales talk, no product comparisons beyond what the source says. About 8–12 minutes. Focus on aI output varies from run to run, so you measure it over many examples. Start with the first three charts: is the difference real, can you trust the judge, and does it work every time? The ten follow newsletter.systemdesign.one #212; human review is the check on the judge.
 
 ## Is it any good? Ten evaluation ideas
 
-AI output varies from run to run, so you measure it over many examples. The ten follow newsletter.systemdesign.one #212; human review is the check on the judge.
+AI output varies from run to run, so you measure it over many examples. Start with the first three charts: is the difference real, can you trust the judge, and does it work every time? The ten follow newsletter.systemdesign.one #212; human review is the check on the judge.
 
-**Interactive widget: Popular benchmarks, and what each one really tests.** A benchmark score only tells you about the kind of task in that benchmark. Scores move monthly, so none are listed here.
+**Interactive widget: Is version B really better, or just lucky?.** Each bar shows where the true pass rate probably lies (95% range). Few examples make wide bars.
+
+**Interactive widget: Does the judge agree with people?.** Twenty answers, each labelled by a person and scored 1 to 10 by a judge model. Move the pass mark and watch which mistakes you get.
+
+**Interactive widget: Works once, or works every time?.** The same agent looks great or poor depending on which question you ask about repeated tries. This assumes each try is independent.
 
 **Interactive widget: Retrieval metrics: hit rate, recall, precision, MRR, NDCG.** A search returned eight chunks for one question. Mark which are actually relevant, change K, and watch each metric react.
 
 **Interactive widget: Pairwise comparison and Elo rating.** Say which of two answers is better. Beating a stronger rival moves the rating more than beating a weaker one.
+
+**Interactive widget: Popular benchmarks, and what each one really tests.** A benchmark score only tells you about the kind of task in that benchmark. Scores move monthly, so none are listed here.
 
 ### 1. Evals
 
@@ -178,3 +184,17 @@ Guardrails block unsafe inputs and outputs while the app runs. Guardrail evals t
 - Measure three things: legitimate requests let through, harmful ones blocked, and delay added.
 
 **Standard or tool:** Red teaming and safety evals. Test other languages and encodings, not just plain English.
+
+### How many examples are enough (Sample size)
+
+A score from a few examples can move a lot by luck. More examples make it steadier, and small improvements need many.
+
+**Why it exists:** Otherwise you ship a change because of a lucky run, or drop a good one after an unlucky run.
+
+**Analogy:** Tossing a coin ten times and getting seven heads does not make it a bad coin.
+
+**Gotchas:**
+- Comparing two versions on the same examples, case by case, needs far fewer than comparing two totals.
+- Running one example ten times tells you about its luck, not about your users' variety. You need both.
+
+**Standard or tool:** Confidence interval, paired comparison. Report the range next to every score.

@@ -168,6 +168,9 @@
     App.views.frontend = App.views.frontend || views.frontend;
     if (App.deliveryView) { views.delivery = App.deliveryView(panelOf("delivery")); App.views.delivery = App.views.delivery || views.delivery; }
     views.ai = App.aiView(panelOf("ai"));
+    views.llm = App.llmView(panelOf("llm"));
+    views.computers = App.computersView(panelOf("computers"));
+    views.containers = App.containersView(panelOf("containers"));
     views.start = App.startView(panelOf("start"));
     initControls();
     App.on(onChange);

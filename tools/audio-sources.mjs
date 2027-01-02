@@ -108,7 +108,10 @@ function questionBody(q) {
 const packs = [];
 const TAB_FOCUS = {
   start: "the whole journey from a person's want, through bits, computers, networks, servers, scaling and data shapes, to delivery, security and AI",
+  containers: "what a container really is, how Docker builds, ships and runs images, and how Kubernetes keeps containers running across many machines",
+  computers: "what each part inside a computer does, how the parts work together, and how a computer reaches the rest of the world through a router, a provider, the backbone and undersea cables",
   ai: "how developers work with AI in desktop, terminal and remote agents, how a request reaches a model, and how to evaluate the results",
+  llm: "how a language model works inside: text into tokens, the transformer and attention, training, and serving one model to many people",
   infra: "how a request travels from a client through the edge, auth, network, compute, caches and databases, and what each layer protects against",
   "system-design": "how classic system design questions map onto a small set of reusable building blocks, and how to reason about trade-offs",
   frontend: "how a page gets built, delivered, rendered and made interactive in the browser, and how each rendering strategy changes what users wait for",
@@ -127,7 +130,7 @@ if (bb) packs.push({ id: "sd-building-blocks", title: "System design: building b
 for (const q of Object.values(C.questions)) packs.push({ id: "sd-" + q.id.replace(/^q-/, ""), title: "System design: " + q.title, focus: "walk through this design question: requirements, the rough numbers, the architecture flow step by step, the trade-offs and where it breaks", body: questionBody(q) });
 for (const l of layers.filter((x) => x.tab === "security")) packs.push({ id: "sec-" + l.id, title: l.id === "sec-blocks" ? "Security: building blocks" : "Security: " + l.title, focus: l.id === "sec-blocks" ? "the foundational security patterns behind defense in depth, zero trust, CSP, CSRF, parameterized queries, BOLA and DDoS mitigation" : l.blurb, body: layerBody(l) });
 for (const s of Object.values(C.securityScenarios || {})) packs.push({ id: "sec-" + s.id.replace(/^sec-/, ""), title: "Security: " + s.title, focus: "walk through how this attack enters the system, what breaks, how hardened controls block it, common bypasses and a progressive hardening ladder", body: securityBody(s) });
-for (const tab of ["frontend", "delivery", "ai", "start"]) for (const l of layers.filter((x) => x.tab === tab)) packs.push({ id: l.id, title: tabTitle(tab) + ": " + l.title, focus: l.blurb, body: layerBody(l) });
+for (const tab of ["frontend", "delivery", "ai", "llm", "start", "computers", "containers"]) for (const l of layers.filter((x) => x.tab === tab && !x.hidden)) packs.push({ id: l.id, title: tabTitle(tab) + ": " + l.title, focus: l.blurb, body: layerBody(l) });
 
 const seenPackIds = new Set();
 for (const p of packs) {

@@ -1,12 +1,12 @@
-# AI: Inside the model service
+# LLMs: 4. Serving: one model, many people
 
 > Audio id: `ai-inference`. Save the NotebookLM audio as `audio/ai-inference.m4a` (or .mp3 / .wav).
 >
-> Suggested NotebookLM prompt: Explain this to a curious developer who is new to the topic. Plain English, concrete examples, one analogy per idea. Say why each piece exists and what goes wrong without it. No sales talk, no product comparisons beyond what the source says. About 8–12 minutes. Focus on what happens after your request arrives, at a provider or on your own GPUs. Choose “Inside the model service” in the picture at the top to step through it. Topics follow newsletter.systemdesign.one #209.
+> Suggested NotebookLM prompt: Explain this to a curious developer who is new to the topic. Plain English, concrete examples, one analogy per idea. Say why each piece exists and what goes wrong without it. No sales talk, no product comparisons beyond what the source says. About 8–12 minutes. Focus on what happens after your request arrives, at a provider or on your own GPUs. Topics follow newsletter.systemdesign.one #209.
 
-## Inside the model service
+## 4. Serving: one model, many people
 
-What happens after your request arrives, at a provider or on your own GPUs. Choose “Inside the model service” in the picture at the top to step through it. Topics follow newsletter.systemdesign.one #209.
+What happens after your request arrives, at a provider or on your own GPUs. Topics follow newsletter.systemdesign.one #209.
 
 **Interactive widget: Fast for one, or fast for everyone?.** Add requests to one GPU’s batch and watch what each person gets against what the GPU produces in total. The numbers illustrate the shape, not a real GPU.
 

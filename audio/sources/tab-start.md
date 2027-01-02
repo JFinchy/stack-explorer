@@ -13,4 +13,6 @@
 - **5. Data shaped to what people want:** People want different things from data: find one item, see what is near, rank, search, connect. Each want has a shape that answers it fast.
 - **6. Running it, protecting it, adding AI:** Working once is the start. It has to change safely, survive attackers, and increasingly it uses models that predict.
 - **Keep in mind:** Two ideas that apply at every step.
+- **Kinds of database:** Nine shapes of database, and what each is good and bad at.
+- **How a database works inside:** What happens between your query and the disk.
 - Scenario "The whole journey": ends with 200 OK

@@ -54,9 +54,9 @@ const SE = sandbox.SE;
 if (!C || !SE) { console.log("FATAL: CATALOG or SE missing"); process.exit(1); }
 
 // ---------- helpers ----------
-const TABS = ["start", "infra", "system-design", "frontend", "delivery", "security", "ai"];
+const TABS = ["start", "computers", "containers", "infra", "system-design", "frontend", "delivery", "security", "ai", "llm"];
 // tabs whose nodes explain an ecosystem standard instead of a Google Cloud equivalent
-const STANDARD_TABS = ["frontend", "delivery", "security", "ai", "start"];
+const STANDARD_TABS = ["frontend", "delivery", "security", "ai", "start", "computers", "containers", "llm"];
 const KINDS = ["component", "wall", "pattern"];
 const EGRESS = ["pass", "skip", "evaluate", "auto"];
 const SEG_KINDS = ["dns", "request", "token", "event", "connection", "dead", "build", "render"];
@@ -115,6 +115,8 @@ for (const l of C.layers) {
   ok(str(l.title) && str(l.blurb), `${w}: needs title and blurb`);
   ok(arr(l.rows), `${w}: rows must be an array`);
   for (const p of l.pickers || []) ok(C.pickers[p], `${w}: unknown picker ${p}`);
+  if (l.picture) ok(C.tabDiagrams && C.tabDiagrams[l.picture.key] && str(l.picture.label), `${w}: picture needs a tabDiagrams key and a label`);
+  for (const j of l.jumps || []) if (j.pick) for (const [k, v] of Object.entries(j.pick)) ok(C.pickers[k] && C.pickers[k].options.includes(v), `${w}: jump pick ${k}=${v} unknown`);
   for (const j of l.jumps || (l.jump ? [l.jump] : [])) ok(TABS.includes(j.tab) && str(j.label) && (!j.layer || C.layers.some((x) => x.id === j.layer && x.tab === j.tab)), `${w}: jump must name a tab, a label and (if given) a layer on that tab`);
   for (const wd of l.widgets || []) ok(C.widgets[wd], `${w}: unknown widget ${wd}`);
   checkCond(l.showWhen, w);
@@ -667,8 +669,35 @@ function validateStepDiagram(w, d) {
     catch (e) { ok(false, `${w}/${f.id}: layout threw ${e.message}`); }
   }
 }
-const EXTRA_DIAGRAMS = ["ai-inference", "sec-secrets"];
-for (const tab of ["start", "ai", ...EXTRA_DIAGRAMS]) ok(C.tabDiagrams && C.tabDiagrams[tab], `tab ${tab}: needs its overview diagram (tab-diagrams.js)`);
+// ---------- cards: pictures, pros and cons, deeper links ----------
+ok(C._cardProblems.length === 0, `cards: ${C._cardProblems.join("; ")}`);
+const PIC_KINDS = ["flow", "stack", "split", "rows", "dots", "line"];
+for (const [id, n] of Object.entries(C.nodes)) {
+  const w = `card ${id}`;
+  if (n.pic && Object.keys(n.pic).length) {
+    const kinds = PIC_KINDS.filter((k) => n.pic[k]);
+    if (ok(kinds.length === 1, `${w}: picture needs exactly one kind`)) {
+      const p = n.pic;
+      if (p.flow) ok(p.flow.filter((s) => s[0] !== ">").length >= 2 && p.flow.filter((s) => s[0] !== ">").length <= 6 && p.flow[0][0] !== ">" && p.flow.at(-1)[0] !== ">", `${w}: flow needs 2-6 boxes and arrows only between them`);
+      if (p.stack) ok(p.stack.length >= 2 && p.stack.length <= 5, `${w}: stack needs 2-5 layers`);
+      if (p.split) ok(p.split.length >= 2 && p.split.length <= 3 && p.split.every((c) => str(c[0]) && arr(c[1]) && c[1].length), `${w}: split needs 2-3 columns with items`);
+      if (p.rows) ok(p.rows.length >= 2 && p.rows.length <= 6 && p.rows.every((r) => r.length === p.rows[0].length), `${w}: rows must all have the header's length`);
+      if (p.dots) ok(p.dots.every((d) => d[0] >= 0 && d[0] <= 320 && d[1] >= 24 && d[1] <= 150) && (p.links || []).every((l) => p.dots[l[0]] && p.dots[l[1]]), `${w}: dots out of range or a link to nothing`);
+    }
+  }
+  if (n.choice) ok(arr(n.choice.pros) && n.choice.pros.length >= 2 && arr(n.choice.cons) && n.choice.cons.length >= 2 && str(n.choice.bestFor), `${w}: choice needs 2+ pros, 2+ cons and bestFor`);
+  for (const g of n.deeper || []) {
+    ok(str(g.title) && g.items.length, `${w}: deeper group needs a title and items`);
+    for (const it of g.items) { nodeExists(it.id, `${w} deeper`); ok(it.id !== id, `${w}: goes deeper into itself`); }
+  }
+  // Docker reads "# ..." after an instruction as part of it; only RUN hands the line to a shell, which ignores it
+  if (n.config && n.config.lang === "dockerfile") for (const ln of n.config.value.split("\n")) ok(/^\s*#/.test(ln) || /^RUN\b/.test(ln) || !/\s#/.test(ln), `${w}: Dockerfile comment must be on its own line: "${ln}"`);
+  const txt = n.config && typeof n.config.value === "string" ? n.config.value : "";
+  if (/postgres:\d/.test(txt)) ok(/POSTGRES_PASSWORD/.test(txt), `${w}: the postgres image will not start without POSTGRES_PASSWORD`);
+}
+for (const id of Object.keys(C.nodes).filter((k) => C.nodes[k].layer === "db-kinds")) ok(C.nodes[id].choice && C.nodes[id].pic, `${id}: every kind of database needs pros, cons and a picture`);
+const EXTRA_DIAGRAMS = ["computers-network", "containers-k8s", "ai-tokenizer", "ai-transformer", "ai-training", "ai-inference", "ai-evals", "sec-secrets"];
+for (const tab of ["start", "computers", "containers", "ai", ...EXTRA_DIAGRAMS]) ok(C.tabDiagrams && C.tabDiagrams[tab], `tab ${tab}: needs its overview diagram (tab-diagrams.js)`);
 for (const [tab, d] of Object.entries(C.tabDiagrams || {})) { ok((TABS.includes(tab) || EXTRA_DIAGRAMS.includes(tab)) && str(d.title), `tab diagram ${tab}: needs a known tab and a title`); validateStepDiagram(`tab diagram ${tab}`, d); }
 for (const qid of Object.keys(C.questions)) ok(C.diagrams && C.diagrams[qid], `question ${qid}: needs an architecture diagram (sd-diagrams.js)`);
 for (const [qid, d] of Object.entries(C.diagrams || {})) {
@@ -829,7 +858,7 @@ if (C.flows.delivery) {
   const layersArr = Array.isArray(C.layers) ? C.layers : Object.values(C.layers);
   const want = new Set([...C.tabs.map((t) => "tab-" + t.id),
     ...layersArr.filter((l) => l.tab === "infra" && l.id !== "realtime").map((l) => "infra-" + l.id),
-    ...layersArr.filter((l) => ["frontend", "delivery", "ai", "start"].includes(l.tab)).map((l) => l.id),
+    ...layersArr.filter((l) => ["frontend", "delivery", "ai", "llm", "start", "computers", "containers"].includes(l.tab) && !l.hidden).map((l) => l.id),
     ...layersArr.filter((l) => l.tab === "system-design").map((l) => "sd-" + l.id),
     ...layersArr.filter((l) => l.tab === "security").map((l) => "sec-" + l.id),
     ...Object.keys(C.questions).map((q) => "sd-" + q.replace(/^q-/, "")),

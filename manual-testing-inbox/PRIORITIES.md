@@ -10,6 +10,10 @@
 - [ ] Kubernetes band, service mesh, production foundations and readiness checklist - see `kubernetes-production-readiness.md`
 - [ ] Connection and protocols (HTTP versions, TLS, where TLS ends) - see `protocols-tls.md`
 - [ ] Start here tab (new landing page) - see `start-here-tab.md`
+- [ ] Computers tab - see `computers-tab.md`
+- [ ] Containers tab (Docker and Kubernetes) - see `containers-tab.md`
+- [ ] LLMs tab, and eval diagrams - see `llm-under-the-hood.md`
+- [ ] Richer cards and flashcards - see `cards-flashcards.md`
 - [ ] AI tab - see `ai-tab.md`
 - [ ] Secrets management (Vault) on the Security tab - see `secrets-management.md`
 - [ ] Infrastructure pickers, switches and rules - see `infra-pickers-toggles.md`
