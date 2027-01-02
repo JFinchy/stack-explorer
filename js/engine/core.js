@@ -397,7 +397,7 @@
       fanned edge ports, crossing bridges, masked arrow labels (8px off stroke), and a bottom legend strip.
       Returns { width, height, legendY, boxes, zones, edges, problems }. */
   var DG = {
-    COLW: 272, ROWH: 144, BW: 156, BH: 68,
+    COLW: 296, ROWH: 144, BW: 156, BH: 68,
     TOP: 64, LEFT: 56, RIGHT: 56, BOTTOM: 52, LEGEND_H: 52,
     CORNER_R: 8, PORT_PAD: 10, LABEL_GAP: 8, LABEL_PAD: 4, TRACK_GAP: 14
   };
@@ -438,7 +438,7 @@
       var y = DG.TOP + (z.r0 - minRow) * DG.ROWH - 32;
       var w = (z.c1 - z.c0) * DG.COLW + DG.BW + 24;
       var h = (z.r1 - z.r0) * DG.ROWH + DG.BH + 44;
-      var mw = round4(String(z.label || "").length * 7 * 0.68 + 12);
+      var mw = round4(String(z.label || "").length * 5.5 + 12);
       var mx = x + 8, my = y + 4, mh = 12;
       return {
         label: z.label, kind: z.kind || "default",
@@ -944,7 +944,7 @@
 
       [textFull, textCompact].forEach(function (txt) {
         if (chosen) return;
-        var mw = txt.length <= 2 ? 20 : round4(txt.length * 8 * 0.62 + 8);
+        var mw = txt.length <= 2 ? 24 : round4(txt.length * 6.6 + 8);
         var mh = 16;
         for (var gi = 0; gi < gaps.length && !chosen; gi++) {
           var gap = gaps[gi];

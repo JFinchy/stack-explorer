@@ -242,12 +242,17 @@
     var jumps = [].concat(layer.jumps || layer.jump || []).map(function (j, i) {
       return h("a.btn.jump-link", { href: "#", "data-jump": j.tab, "data-focus-key": "jump:" + layer.id + (i ? ":" + i : ""), onclick: function (e) {
         // a link with no layer lands on the other tab's heading
-        e.preventDefault(); App.switchTab(j.tab, j.layer ? { scrollTo: "band-" + j.layer } : { focus: "intro" });
+        e.preventDefault();
+        // some bands only exist for certain picks (the Kubernetes band needs EKS)
+        Object.keys(j.pick || {}).forEach(function (p) { App.setPick(p, j.pick[p], { silent: true }); });
+        App.switchTab(j.tab, j.layer ? { scrollTo: "band-" + j.layer } : { focus: "intro" });
         var tab = (C.tabs.filter(function (t) { return t.id === j.tab; })[0] || {}).title;
         var band = (C.layers.filter(function (l) { return l.id === j.layer; })[0] || {}).title;
         App.announce("Switched to the " + tab + " tab" + (band ? ": " + band : "") + ".");
       } }, "↗ " + j.label);
     });
+    if (layer.picture) jumps.unshift(h("button.btn.jump-link", { type: "button", "data-see-picture": layer.picture.key, "data-focus-key": "picture:" + layer.id,
+      onclick: function () { App.showPicture(layer.tab, layer.picture.key); } }, "▣ " + layer.picture.label));
     if (jumps.length) controls.unshift(h("div.jump-row", null, jumps));
     (layer.widgets || []).forEach(function (wid) { controls.push(self.widget(wid)); });
     var threats = self.bandThreats(layer);
@@ -263,6 +268,7 @@
       h("div.band-head", null,
         h("h2", { id: "band-title-" + layer.id, tabindex: "-1" }, layer.title, layer.deploy ? h("span.band-tag", null, "deploy time · runs once, before any visitor") : null),
         App.audioButton && layer.id !== "realtime" ? App.audioButton(App.audioIdForLayer(layer), layer.title) : null,
+        App.Cards.deckButton(layer),
         h("p", null, layer.blurb)),
       h("div.band-diagram", null, extraTop, rows),
       h("div.band-controls", null, controls));
@@ -324,7 +330,7 @@
     return h("details.legend", { open: App.state.widget["open:legend:" + this.tab] === false ? null : true, ontoggle: function (e) { App.state.widget["open:legend:" + this.tab] = e.currentTarget.open; }.bind(this) },
       h("summary", null, "Legend: what the shapes and colors mean"),
       h("div.legend-grid", null,
-        h("div.legend-item", null, h("span.legend-swatch.sw-component"), "Component: a service you run or call (solid border)"),
+        h("div.legend-item", null, h("span.legend-swatch.sw-component"), "Solid border = component: a part, a program or a service"),
         hide.wall ? null : h("div.legend-item", null, h("span.legend-swatch.sw-wall"), "Striped bar = wall: traffic is checked as it passes through"),
         h("div.legend-item", null, h("span.legend-swatch.sw-pattern"), "Dotted border = pattern: a technique, not a box you deploy"),
         h("div.legend-item", null, h("span.legend-swatch.sw-offpath"), "Dashed border = not on the request path"),
@@ -336,7 +342,7 @@
           var svg = document.createElementNS(SVGH.NS, "svg");
           svg.setAttribute("class", "legend-line"); svg.setAttribute("viewBox", "0 0 34 10"); svg.setAttribute("aria-hidden", "true");
           svg.appendChild(SVGH.el("line", { x1: 1, y1: 5, x2: 33, y2: 5, "class": "lane k-" + k[0] }));
-          return h("div.legend-item", null, h("span.dot-kind.k-" + k[0], { "aria-hidden": "true" }), svg, k[1] + " pulse");
+          return h("div.legend-item", null, h("span.dot-kind.k-" + k[0], { "aria-hidden": "true" }), svg, "Moving dot: " + k[1]);
         })));
   };
 
@@ -350,7 +356,7 @@
     this.playBtn = reduced
       ? h("button.btn", { type: "button", "data-focus-key": "play:" + this.tab, onclick: function () { document.getElementById("motion-toggle").click(); } }, "▶ Turn motion on")
       : h("button.btn.primary", { type: "button", "data-focus-key": "play:" + this.tab, "aria-pressed": this.playing ? "true" : "false",
-        onclick: function () { self.playing ? self.pause() : self.start(); } }, this.playing ? "⏸ Pause" : "▶ Play");
+        onclick: function () { self.playing ? self.pause() : self.start(); } }, this.playing ? "⏸ Pause" : "▶ Play route");
     var follow = reduced ? null : h("label.follow", null,
       h("input", { type: "checkbox", "data-focus-key": "follow:" + this.tab, checked: App.state.follow ? true : null,
         onchange: function (e) { App.state.follow = e.target.checked; } }), " Follow the request");
@@ -383,6 +389,17 @@
     return h("details.route-list", { id: "sr-route-" + tab, open: App.state.widget[key] === false ? null : true,
       ontoggle: function (e) { App.state.widget[key] = e.currentTarget.open; } },
       h("summary", { "data-focus-key": "route-list:" + tab }, this.cfg.routeTitle || "The route, step by step"), h("div.route-body", null, body));
+  };
+
+  // Tabs with a picture on top have their own "Play all" there. On phones the route's Play button floats,
+  // so it only appears once the route itself is on screen.
+  View.prototype.watchStage = function () {
+    var bar = this.panel.querySelector(".playbar");
+    if (this.stageWatch) this.stageWatch.disconnect();
+    if (!root.IntersectionObserver || !this.panel.querySelector(".tab-diagram")) return;
+    bar.classList.add("waits");
+    this.stageWatch = new IntersectionObserver(function (es) { bar.classList.toggle("near", es[es.length - 1].isIntersecting); });
+    this.stageWatch.observe(this.stage);
   };
 
   View.prototype.render = function () {
@@ -438,6 +455,7 @@
     if (wasPlaying && !App.reducedMotion()) this.start();
     else this.playing = false;
     this.observe();
+    if (cfg.top) this.watchStage();
   };
 
   View.prototype.layoutFlow = function () {

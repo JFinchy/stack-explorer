@@ -1,4 +1,4 @@
-/* Structure for the AI tab: where you work with AI, what goes into a request, how you reach a model,
+/* Structure for the AI tab (how a model works inside is the LLMs tab, structure-llm.js): where you work with AI, what goes into a request, how you reach a model,
    AI through the life of a change, and how you measure quality. Node content is in js/catalog/content/ai-*.js. */
 (function (C) {
   "use strict";
@@ -21,21 +21,12 @@
       pickers: ["ai-access"],
       rows: [{ spine: "slot:ai-access", left: ["ai-rate-limits"] }] },
     { id: "ai-run", tab: "ai", title: "The model and the agent loop",
+      jumps: [{ tab: "llm", layer: "llm-tokens", label: "How the model works inside" }],
       blurb: "The model predicts the next words. An agent is the loop around it: ask, run a tool, read the result, ask again.",
       rows: [
         { spine: "ai-guardrails" },
         { spine: "ai-model", left: ["ai-model-choice"] },
         { spine: "ai-agent-loop", right: ["ai-subagents", "ai-checkpoint"] }
-      ] },
-    { id: "ai-inference", tab: "ai", title: "Inside the model service",
-      blurb: "What happens after your request arrives, at a provider or on your own GPUs. Choose \u201cInside the model service\u201d in the picture at the top to step through it. Topics follow newsletter.systemdesign.one #209.",
-      widgets: ["batching-sim", "gpu-fit"],
-      rows: [
-        { nodes: ["inf-engine", "inf-prefill-decode"] },
-        { nodes: ["inf-kv-cache", "inf-batching"] },
-        { nodes: ["inf-speculative", "inf-quantization"] },
-        { nodes: ["inf-parallelism", "inf-moe"] },
-        { nodes: ["inf-replicas"] }
       ] },
     { id: "ai-journey", tab: "ai", title: "AI through the journey of a change",
       blurb: "Which AI process helps at each step, from a fuzzy idea to production. Each one exists to catch a different kind of mistake.",
@@ -47,15 +38,16 @@
         { nodes: ["ai-step-handoff", "ai-step-observe"] }
       ] },
     { id: "ai-evals", tab: "ai", title: "Is it any good? Ten evaluation ideas",
-      blurb: "AI output varies from run to run, so you measure it over many examples. The ten follow newsletter.systemdesign.one #212; human review is the check on the judge.",
-      widgets: ["bench-table", "rag-metrics", "elo-arena"],
+      blurb: "AI output varies from run to run, so you measure it over many examples. Start with the first three charts: is the difference real, can you trust the judge, and does it work every time? The ten follow newsletter.systemdesign.one #212; human review is the check on the judge.",
+      picture: { key: "ai-evals", label: "See how an eval works" },
+      widgets: ["eval-noise", "judge-check", "agent-tries", "rag-metrics", "elo-arena", "bench-table"],
       rows: [
         { nodes: ["eval-evals", "eval-benchmarks"] },
         { nodes: ["eval-dataset", "eval-rubric"] },
         { nodes: ["eval-judge", "eval-pairwise"] },
         { nodes: ["eval-rag", "eval-agentic"] },
         { nodes: ["eval-regression", "eval-guardrails"] },
-        { nodes: ["eval-human"] }
+        { nodes: ["eval-human", "eval-sample-size"] }
       ] },
     { id: "ai-production", tab: "ai", title: "Owning it in production",
       blurb: "Shipping is the start: releases, data, accountability and being able to explain a result.",
@@ -76,10 +68,12 @@
   });
 
   C.addWidgets({
-    "batching-sim": { id: "batching-sim", tab: "ai", layer: "ai-inference", title: "Fast for one, or fast for everyone?",
-      intro: "Add requests to one GPU\u2019s batch and watch what each person gets against what the GPU produces in total. The numbers illustrate the shape, not a real GPU." },
-    "gpu-fit": { id: "gpu-fit", tab: "ai", layer: "ai-inference", title: "Will the model fit on one GPU?",
-      intro: "Weights need about parameters \u00d7 bytes per parameter. The KV cache and working memory need room on top." },
+    "eval-noise": { id: "eval-noise", tab: "ai", layer: "ai-evals", title: "Is version B really better, or just lucky?",
+      intro: "Each bar shows where the true pass rate probably lies (95% range). Few examples make wide bars." },
+    "judge-check": { id: "judge-check", tab: "ai", layer: "ai-evals", title: "Does the judge agree with people?",
+      intro: "Twenty answers, each labelled by a person and scored 1 to 10 by a judge model. Move the pass mark and watch which mistakes you get." },
+    "agent-tries": { id: "agent-tries", tab: "ai", layer: "ai-evals", title: "Works once, or works every time?",
+      intro: "The same agent looks great or poor depending on which question you ask about repeated tries. This assumes each try is independent." },
     "bench-table": { id: "bench-table", tab: "ai", layer: "ai-evals", title: "Popular benchmarks, and what each one really tests",
       intro: "A benchmark score only tells you about the kind of task in that benchmark. Scores move monthly, so none are listed here." },
     "rag-metrics": { id: "rag-metrics", tab: "ai", layer: "ai-evals", title: "Retrieval metrics: hit rate, recall, precision, MRR, NDCG",

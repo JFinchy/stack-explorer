@@ -8,15 +8,18 @@ Staff-level cloud platform and frontend engineer, and a skilled visual educator.
 
 ## Task
 
-Build "Stack Explorer", a local HTML page with seven tabs (Delivery, Security, Start here and AI were added later; see their scope sections):
+Build "Stack Explorer", a local HTML page with ten tabs (Delivery, Security, Start here, AI, Computers, Containers and LLMs were added later; see their scope sections):
 
 0. **Start here** (first tab, landing page): the whole journey on one page, from a person wanting something to bits, networks, servers, scale, data structures and AI, with links into the other tabs.
+   **Computers** (`#computers`, second tab): the parts of a computer, how they work together, and how it reaches the rest of the world over a network.
+   **Containers** (`#containers`, third tab): what a container is, Docker, and how Kubernetes works underneath.
 1. **Infrastructure** (`#infrastructure`): shows how a request travels through a modern AWS architecture, from a client device down to the databases and back. The user picks a stack by cycling options at each layer.
 2. **System design** (`#system-design`): maps the classic system design questions onto that same stack and its building blocks.
 3. **Frontend** (`#frontend`): shows the end-to-end frontend lifecycle—from build/bundle to edge delivery, the browser rendering engine (DOM/CSSOM/Layout/Paint/Composite), runtime/state, and backend bridge—driven by different client personas (Human, SEO Bot, DDoS Bot, Browser AI Agent).
 4. **Delivery** (`#delivery`): follows a code change from laptop to production.
 5. **Security** (`#security`): walks through how each classic attack enters the stack and how layered controls stop it, plus per-layer attack vectors on the other tabs and a whole-system hardening blueprint scored against the current stack.
 6. **AI** (`#ai`): AI for developers, from a desktop chat app to a terminal agent to a remote agent, how a request reaches a model, AI ways of working across a change, and how to evaluate results.
+7. **LLMs** (`#llm`): how a language model works inside: tokens, the transformer, training and serving.
 
 It succeeds when a developer can:
 - watch a request hit every component on the way in and return on its own lane, with expected HTTP status codes and common error codes visible on the edges;
@@ -197,6 +200,22 @@ A fifth tab, reachable at `#security` (`tab: "security"`, layer `sec-blocks`): h
 - Six layers in order: bits to a computer, sharing a network, serving other people, fixing scale, data shaped to what people want, running/protecting/adding AI. A layer's `jumps` link to the tab that goes deeper.
 - Widgets: text as UTF-8 bytes and bits; pick a need and see the data structure and database that answer it.
 
+## Computers tab scope
+
+`tab: "computers"`. Goes deeper than the first two bands of Start here; those bands link to it.
+
+- Two pictures: **Inside the box** (open an app, type a letter, a message arrives) and **Out to the world** (find the address, fetch the page, a nearby copy).
+- Bands: the case, you and the machine, thinking and remembering, your own network, the rest of the world. Scenarios: open a web page (out and back), open an app (stays in the box).
+- Widgets: fetch/decode/execute stepper, memory latency ladder (real and human time), packet layers by device, distance vs bandwidth.
+
+## Containers tab scope
+
+`tab: "containers"`. Vendor-neutral. AWS specifics (node provisioning, mesh, pod identity) stay in the Infrastructure tab's Kubernetes band, which this tab links to; the link switches Compute to EKS because the band is hidden otherwise (`jumps[].pick`).
+
+- Two pictures: **Build, ship, run** (Docker) and **Inside Kubernetes** (apply, the app crashes, a machine dies, a visitor).
+- Bands: what a container is, build, run, Kubernetes, living with it.
+- Widgets: program vs container vs VM, build cache order, reconcile loop you can break, scheduler fit, pod status reader.
+
 ## AI tab scope
 
 `tab: "ai"`. Vendor-neutral where possible; product names appear as examples.
@@ -205,9 +224,27 @@ A fifth tab, reachable at `#security` (`tab: "security"`, layer `sec-blocks`): h
 - Request route: surface, context (prompt, instructions, tools, MCP, retrieval), model access (direct API, Amazon Bedrock, Vercel AI Gateway, OpenRouter, self-hosted LiteLLM), guardrails, model, agent loop. Scenarios: answered, throttled (429), blocked (403).
 - **AI through the journey of a change**: eight steps from questioning an idea to watching it in production.
 - **Ten evaluation ideas** (numbered as in newsletter.systemdesign.one #212): evals, benchmarks, test dataset, rubric, LLM as a judge, pairwise comparison and Elo, RAG evals, agentic evals, regression testing, guardrails; human review is unnumbered. Widgets: benchmark table, retrieval metrics (hit rate, recall, precision, MRR, NDCG), Elo arena.
-- **Inside the model service** (#209): a second picture at the top of the tab (one reply, a traffic spike), a band of serving ideas and two widgets (batching, fit on a GPU). Retrieval gains keyword search and query rewriting, the agent loop gains checkpoints, and an "Owning it in production" band covers MLOps, data curation, governance and explainability (#210).
+- Retrieval has keyword search and query rewriting, the agent loop has checkpoints, and an "Owning it in production" band covers MLOps, data curation, governance and explainability (#210).
+- How the model works inside is on the LLMs tab; the agent loop band links to it.
+- **How evals work** picture (before shipping, trusting the judge, testing an agent, after shipping) plus three charts: is the difference real (95% ranges), judge vs people (confusion table, kappa), pass@k vs pass^k.
+- A band's `picture` link opens its picture; the picture links back to the band.
 - Newsletter articles are references for topics only: the text is written for this app, not copied.
 - Nodes carry `standard`; section 7 is "Tools and standards" ("Where to go deeper" on Start here).
+
+## LLMs tab scope
+
+`tab: "llm"`. For someone who wants to understand, not build, a model. No maths required.
+
+- Route: one token being made (tokenizer, embedding, attention, feed-forward, layers, scores, sampling), then again for the next.
+- **Text into tokens, the transformer, training**: three bands, each with a picture at the top of the tab. Labs run the real algorithms on tiny made-up data: byte-pair encoding, scaled dot-product attention with a causal mask, temperature and top-p, and a 36-weight next-word model trained by gradient descent. Text must say what is real and what is made up.
+- **Serving** (#209): a picture (one reply, a traffic spike), a band of serving ideas and two widgets (batching, fit on a GPU).
+- Side rail: what weights are, and why a model can be wrong.
+
+## Step pictures
+
+The pictures at the top of a tab, and the Security and System design diagrams, share one player. The current step is written above the drawing, boxes the chosen flow does not use are faded, and Play all waits long enough to read each step (`App.readingTime`). The route further down has its own "Play route" button; on phones that button floats, and only once the route is on screen.
+
+Widget drawings have a narrower version at 560 px and below, so nothing has to be scrolled sideways to read a chart. A widget's conclusion is announced shortly after its slider stops moving.
 
 ## System design architecture diagrams
 
@@ -227,6 +264,14 @@ A 🎧 Listen button on every tab title (Start here and AI included), band, Syst
   5. Config example (YAML, JSON, or code excerpt as a collapsible, color-coded tree).
   6. Gotchas (including common HTTP/runtime error modes).
   7. GCP equivalent (on Infra/System Design), Ecosystem/Browser Standard note (on Frontend), Ecosystem / tools and standards (on Delivery), Security standards and cloud controls (on Security), tools and standards (on AI), or where to go deeper (on Start here).
+- Cards go further than the seven sections where the catalog has more to say:
+  - a small **picture** under the first section (`pic`): a chain, layers, columns to compare, a table, dots and lines, or a line over time;
+  - **Pros and cons**, when the card is a choice (`choice`, or the `option` of a picker);
+  - **How it connects** is drawn as what comes in, this card, and what goes out ("Builds on / Leads to" on tabs that are read in order);
+  - **Go deeper**: groups of linked cards with one line each (`deeper`), then the other options of the same picker, the cards that lead here, and pictures this card appears in. On Start here and Computers it is part of section 7.
+  - A trail under the title shows the way taken, and each step in it is a link.
+- **Kinds of database** and **How a database works inside** are cards on no band (hidden layers), reached by going deeper from Database or from the Concept index. Every kind has a picture, pros, cons, a good fit and when to look elsewhere.
+- **Flashcards**: any band, any "Go deeper" group or a single card can be turned into a deck. The card shows only its name; you answer in your head, ask for a hint (the analogy), uncover, and say whether you knew it. The end shows the score and offers the missed ones again. The answer is not in the page while covered. Nothing is saved.
 - Modal behavior:
   - Esc closes it, focus is trapped, and focus returns to the opener.
   - If the opener was re-rendered, focus falls back through a chain: the element with the same focus key, the diagram chip, the owning picker, the band heading.
@@ -257,7 +302,7 @@ Rendering code reads every piece of content from `window.CATALOG`, so adding a c
 ## Tests
 
 - `check.mjs` (Node) loads the catalog and asserts required fields, that every link and condition resolves, the route `egress` and `statuses` values, that `pathNote` implies `inPath: false`, and that there are no real-looking secrets. Run after every phase.
-- Browser behavior suites (agent-browser) assert the route, return lane, status pills, parallel lanes, persona switching, DNS behavior, hover trace, optional switches, focus restoration, every modal's seven sections, the widgets (including Security diagram playback, per-layer threat drawers and the hardening blueprint), the spec JSON, and no console errors.
+- Browser behavior suites (agent-browser) assert the route, return lane, status pills, parallel lanes, persona switching, DNS behavior, hover trace, optional switches, focus restoration, every modal's seven sections, card pictures, deeper links and flashcards, the widgets (including Security diagram playback, per-layer threat drawers and the hardening blueprint), the spec JSON, and no console errors.
 - Take screenshots and look at them. Coordinates that test correctly can still render wrong.
 
 ## Review questions
@@ -294,4 +339,7 @@ Rendering code reads every piece of content from `window.CATALOG`, so adding a c
 - protocol labels and more streaming options;
 - Kafka and a workers picker;
 - the Kubernetes deep dive;
-- the loans data-model tab with fake data.
+- the loans data-model tab with fake data;
+- databases tab: the options, storage engines and indexes;
+- cloud and data centers tab;
+- interpreters and compilers tab.

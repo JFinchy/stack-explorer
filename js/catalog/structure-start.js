@@ -7,6 +7,7 @@
     { id: "st-computer", tab: "start", title: "1. From bits to a computer",
       blurb: "It starts with someone who wants something. A computer can only help by turning that want into numbers and following instructions.",
       widgets: ["bit-view"],
+      jumps: [{ tab: "computers", label: "Every part, and how they work together" }],
       rows: [
         { spine: "st-you" },
         { spine: "st-bits" },
@@ -15,14 +16,14 @@
       ] },
     { id: "st-network", tab: "start", title: "2. Sharing a network",
       blurb: "One computer is useful. Computers that can send bytes to each other are far more useful, once they agree on rules.",
-      jumps: [{ tab: "frontend", layer: "fe-connection", label: "Connection and protocols" }],
+      jumps: [{ tab: "computers", layer: "pc-home", label: "From your computer to the world" }, { tab: "frontend", layer: "fe-connection", label: "Connection and protocols" }],
       rows: [
         { spine: "st-address", left: ["st-names"] },
         { spine: "st-protocols" }
       ] },
     { id: "st-serve", tab: "start", title: "3. Serving other people",
       blurb: "Put your program on a computer that stays on, let others send it requests, and remember what they tell you.",
-      jumps: [{ tab: "infra", layer: "compute", label: "Compute" }, { tab: "frontend", layer: "fe-engine", label: "What the browser does" }],
+      jumps: [{ tab: "containers", label: "Docker and Kubernetes" }, { tab: "infra", layer: "compute", label: "Compute" }, { tab: "frontend", layer: "fe-engine", label: "What the browser does" }],
       rows: [
         { spine: "st-server", left: ["st-client"] },
         { spine: "st-database" }
@@ -48,7 +49,7 @@
       ] },
     { id: "st-beyond", tab: "start", title: "6. Running it, protecting it, adding AI",
       blurb: "Working once is the start. It has to change safely, survive attackers, and increasingly it uses models that predict.",
-      jumps: [{ tab: "delivery", label: "Delivery" }, { tab: "security", label: "Security" }, { tab: "ai", label: "AI for developers" }],
+      jumps: [{ tab: "delivery", label: "Delivery" }, { tab: "security", label: "Security" }, { tab: "ai", label: "AI for developers" }, { tab: "llm", label: "How an LLM works" }],
       rows: [
         { spine: "st-shipping" },
         { spine: "st-protecting" },

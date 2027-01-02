@@ -286,7 +286,7 @@ CATALOG.addQuestionDiagrams({
     summary: "High-frequency driver GPS ingestion into a Valkey geospatial index paired with sequential trip matching.",
     zones: [
       { label: "DISPATCH & TRIPS", c0: 2, r0: 0, c1: 4, r1: 0, kind: "default" },
-      { label: "LIVE LOCATION", c0: 2, r0: 1, c1: 3, r1: 2, kind: "default" }
+      { label: "LOCATION", c0: 2, r0: 1, c1: 3, r1: 2, kind: "default" }
     ],
     nodes: [
       { id: "rider", label: "Rider app", icon: "🙋", col: 0, row: 0, role: "input", tag: "CLIENT", sub: "SSE updates", glyph: "phone", node: "client-mobile" },

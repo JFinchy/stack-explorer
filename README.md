@@ -24,6 +24,14 @@ No build step, no server, no dependencies, no network calls. The page uses class
 
 The landing tab: one picture of the whole system built up in three stages, then the journey from bits to a computer, a network, a server, scale, data structures and AI, with links into the other tabs.
 
+### Computers (`#computers`)
+
+Every part in the box, how the parts work together when you press a key, and how your computer reaches one on the other side of the planet. Two step-through pictures, plus widgets: be the processor (fetch, decode, execute), how far away the data is, what a packet looks like to each device that handles it, and distance vs bandwidth.
+
+### Containers (`#containers`)
+
+What a container really is, how Docker builds, ships and runs one, and how Kubernetes works underneath. Reorder a Dockerfile and see the build time change, pull the plug on a node and watch the cluster heal one decision at a time, pack pods onto nodes, and look up what a pod status such as `CrashLoopBackOff` means. It links to the EKS band on the Infrastructure tab for the AWS side.
+
 ### Infrastructure (`#infrastructure`)
 
 An animated request flow through a modern AWS architecture, laid out top to bottom in the order a request meets each piece.
@@ -91,7 +99,15 @@ How a change reaches production: commit, branch and pull request, CI, versioning
 
 ### AI (`#ai`)
 
-AI for developers: a desktop chat app, a terminal agent and a remote agent; how a request reaches a model (direct, Bedrock, gateways and routers); ways of working across a change; what happens inside a model service (KV cache, batching, multi-GPU, autoscaling); and ten evaluation ideas with widgets for retrieval metrics and Elo ratings.
+AI for developers: a desktop chat app, a terminal agent and a remote agent; how a request reaches a model (direct, Bedrock, gateways and routers); ways of working across a change; and ten evaluation ideas with widgets for retrieval metrics and Elo ratings. Three eval charts show whether a difference is real, whether a judge model agrees with people, and "works once" vs "works every time".
+
+### LLMs (`#llm`)
+
+How a language model works inside. Build a byte-pair tokenizer one merge at a time, see which words attention looks at, turn the sampling dials, and train a 36-weight language model in the page. Then see how one model serves many people (KV cache, batching, multi-GPU, autoscaling).
+
+### Cards and flashcards
+
+Cards on the learning tabs carry a small picture, and any card that is a choice shows its pros and cons. **Go deeper** links chain from one card to the next: Database leads to nine kinds of database, and each of those to how it works. A trail shows the way back. **🃏 Flashcards** covers the answers in any band so you can guess first, then go over the ones you missed.
 
 The Security tab also covers secrets management with HashiCorp Vault.
 
@@ -113,7 +129,7 @@ The layout reflows down to 320 px with no horizontal page scrolling. On phones t
 
 ## Highlights
 
-- **Data-driven catalog.** 373 nodes, 12 questions with architecture diagrams, 30 pickers, 66 cross-layer rules and 8 flows across seven tabs, all in `window.CATALOG`. The UI holds no content of its own.
+- **Data-driven catalog.** 465 nodes, 12 questions with architecture diagrams, 30 pickers, 66 cross-layer rules and 11 flows across ten tabs, all in `window.CATALOG`. The UI holds no content of its own.
 - **Route planner.** One function turns the current picks and toggles into an ordered route. It skips nodes that are off, not on the path, or excluded by a condition (for example, Lambda bypasses the private-subnet NACL).
 - **Personas.** The same engine routes four very different visitors through the Frontend tab, each with its own turnaround behavior.
 - **Parallel lanes.** The flow animator handles forks and convergence as well as linear request/response lanes.
@@ -133,7 +149,7 @@ catalog (js/catalog/)  →  planner (js/engine/core.js)  →  flow animator (js/
 1. **Catalog.** `js/catalog/` defines nodes, layers, pickers, toggles, rules, flows and questions. Each content file calls `CATALOG.addNodes({...})` and nothing else.
 2. **Planner.** `SE.plan` in `js/engine/core.js` resolves the current stack into lanes: the forward route, the return route with per-stop egress behavior, DNS, token and async side trips, and turnarounds. `SE.spec` produces the exported JSON.
 3. **Flow animator.** `js/engine/flow.js` draws the planned lanes in SVG and plays pulses along them, with pauses at each hop, floating labels, status pills and parallel forks.
-4. **Views.** `js/app/` renders the four tabs, the pickers, the seven-section modal, the Stack Summary, the Concept index and the widgets, all from catalog data.
+4. **Views.** `js/app/` renders the tabs, the pickers, the cards and flashcards, the Stack Summary, the Concept index and the widgets, all from catalog data.
 
 The data contract is in [`SCHEMA.md`](SCHEMA.md). The product spec, the source of truth for behavior, is in [`docs/SPEC.md`](docs/SPEC.md).
 

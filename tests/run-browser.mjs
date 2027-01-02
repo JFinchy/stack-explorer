@@ -121,7 +121,7 @@ async function main() {
   // 4. no horizontal overflow
   if (!GROUPS.length || GROUPS.includes("overflow")) {
     for (const w of [320, 390, 575, 768, 1024]) {
-      for (const hash of ["", "#infrastructure", "#system-design", "#frontend", "#delivery", "#security", "#ai"]) {
+      for (const hash of ["", "#computers", "#containers", "#infrastructure", "#system-design", "#frontend", "#delivery", "#security", "#ai", "#llm"]) {
         await load(hash, w, 900);
         await sleep(300);
         // body has overflow-x:hidden, so also measure body and the lane SVGs, which would otherwise hide overflow
@@ -149,6 +149,19 @@ async function main() {
       evalJs("window.scrollTo({top: 6000, behavior: 'instant'}); true"); await sleep(200);
       check(`mobile: Play/Pause stays on screen after scrolling at ${w}x${ht}`, evalJs("(function(){var r=document.querySelector('#panel-infra .playbar .btn.primary').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth})()") === true);
     }
+    // no card or flashcard runs off the side: long identifiers must wrap, not widen the modal
+    await load("", 390, 844);
+    const wide = evalJs("(function(){var bad=[],m=document.getElementById('modal');Object.keys(CATALOG.nodes).forEach(function(id){App.Modal.open(id);var b=document.querySelector('.modal-body');if(m.scrollWidth>m.clientWidth+1||(b&&b.scrollWidth>b.clientWidth+1))bad.push(id);App.Modal.close();});return JSON.stringify({n:Object.keys(CATALOG.nodes).length,bad:bad});})()");
+    const wres = typeof wide === "string" ? JSON.parse(wide) : wide;
+    check(`mobile: no card runs off a 390px phone (${wres.n} checked)`, Array.isArray(wres.bad) && wres.bad.length === 0, (wres.bad || []).slice(0, 8).join(","));
+    evalJs("App.Modal.openDeck(['db-graph','db-wal'],'Kinds of database');1"); await sleep(200);
+    const flashWide = () => { const o = evalJs("(function(){var m=document.getElementById('modal'),b=document.querySelector('.modal-body');return JSON.stringify({sw:Math.max(m.scrollWidth,b?b.scrollWidth:0),cw:Math.min(m.clientWidth,b?b.clientWidth:m.clientWidth)})})()"); return typeof o === "string" ? JSON.parse(o) : o; };
+    const fc = flashWide();
+    check("mobile: flashcard fits the phone while covered", fc.sw <= fc.cw + 1, `scrollWidth ${fc.sw}, clientWidth ${fc.cw}`);
+    evalJs("document.querySelector('[data-flash-show]').click();1"); await sleep(200);
+    const fa = flashWide();
+    check("mobile: flashcard fits the phone with the answer shown", fa.sw <= fa.cw + 1, `scrollWidth ${fa.sw}, clientWidth ${fa.cw}`);
+    evalJs("App.Modal.close();1");
   }
 
   // 5. no errors accumulated during the run
@@ -160,7 +173,7 @@ async function main() {
     const dir = path.join(os.homedir(), ".claude", "captures");
     fs.mkdirSync(dir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    for (const [hash, name] of [["", "start"], ["#infrastructure", "infrastructure"], ["#system-design", "system-design"], ["#frontend", "frontend"], ["#delivery", "delivery"], ["#security", "security"], ["#ai", "ai"]]) {
+    for (const [hash, name] of [["", "start"], ["#computers", "computers"], ["#containers", "containers"], ["#infrastructure", "infrastructure"], ["#system-design", "system-design"], ["#frontend", "frontend"], ["#delivery", "delivery"], ["#security", "security"], ["#ai", "ai"], ["#llm", "llm"]]) {
       await load(hash, 1440, 900);
       await sleep(1500);
       evalJs("Object.values(App.views).forEach(v => v && v.pause && v.pause()); true");

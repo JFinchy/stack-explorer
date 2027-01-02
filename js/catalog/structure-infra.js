@@ -30,6 +30,7 @@
     { id: "kubernetes", tab: "infra", vpc: true, title: "Inside the Kubernetes cluster (EKS)", showWhen: { compute: ["eks"] },
       blurb: "Your Compute pick is EKS, so this is what runs inside it: the control plane, nodes, pods and the Services between them, how they scale, get permissions and secrets, and whether a service mesh carries the traffic.",
       pickers: ["k8s-nodes", "mesh"], widgets: ["cluster-path", "k8s-scaling"],
+      jumps: [{ tab: "containers", layer: "ct-k8s", label: "New to Kubernetes? How it works underneath" }],
       rows: [{ nodes: ["k8s-control-plane", "slot:k8s-nodes", "vpc-cni"] },
         { nodes: ["k8s-deployment", "k8s-pod", "k8s-service"] },
         { nodes: ["slot:mesh", "k8s-autoscaling", "pod-identity"] },

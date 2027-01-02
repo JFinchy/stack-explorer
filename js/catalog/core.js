@@ -14,12 +14,15 @@
   C.questions = C.questions || {};
   C.tabs = C.tabs || [
     { id: "start", title: "Start here", hash: "" },
+    { id: "computers", title: "Computers", hash: "computers" },
+    { id: "containers", title: "Containers", hash: "containers" },
     { id: "infra", title: "Infrastructure", hash: "infrastructure" },
     { id: "system-design", title: "System design", hash: "system-design" },
     { id: "frontend", title: "Frontend", hash: "frontend" },
     { id: "delivery", title: "Delivery", hash: "delivery" },
     { id: "security", title: "Security", hash: "security" },
-    { id: "ai", title: "AI", hash: "ai" }
+    { id: "ai", title: "AI", hash: "ai" },
+    { id: "llm", title: "LLMs", hash: "llm" }
   ];
   C._dupes = C._dupes || [];
 
@@ -54,3 +57,20 @@
 
   root.CATALOG = C;
 })(typeof window !== "undefined" ? window : globalThis);
+/* Cards: what a pop-out shows beyond its seven sections. Kept apart from the nodes so one file can add to many.
+   entry = { pic: {flow|stack|split|rows|dots|line, cap}, choice: {pros, cons, bestFor, avoid}, deeper: [["Title", ["node-id|one line"]]] } */
+(function (C) {
+  "use strict";
+  C._cardProblems = [];
+  C.addCards = function (entries) {
+    Object.keys(entries).forEach(function (id) {
+      var n = C.nodes[id], e = entries[id];
+      if (!n) { C._cardProblems.push("card for unknown node " + id); return; }
+      if (e.pic) { if (n.pic) C._cardProblems.push("two pictures for " + id); n.pic = e.pic; }
+      if (e.choice) n.choice = e.choice;
+      if (e.deeper) n.deeper = (n.deeper || []).concat(e.deeper.map(function (g) {
+        return { title: g[0], items: g[1].map(function (s) { var i = s.indexOf("|"); return { id: i < 0 ? s : s.slice(0, i), line: i < 0 ? "" : s.slice(i + 1) }; }) };
+      }));
+    });
+  };
+})(typeof window !== "undefined" ? window.CATALOG : globalThis.CATALOG);

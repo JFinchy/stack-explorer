@@ -5,7 +5,7 @@
 
   function add(layer, id, o) {
     var n = {
-      id: id, tab: "ai", layer: layer, kind: o.kind || "pattern",
+      id: id, tab: layer === "ai-inference" ? "llm" : "ai", layer: layer, kind: o.kind || "pattern",
       name: o.name, short: o.short || o.name, icon: o.icon,
       plainEnglish: o.plain, whyItExists: o.why, analogy: o.like,
       connects: { from: o.from || [], to: o.to || [] },
