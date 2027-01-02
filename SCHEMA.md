@@ -22,6 +22,9 @@ js/catalog/examples.js           worked examples (Opus)
 js/catalog/content/*.js          one file per content agent (sec-*.js for Security scenarios, diagrams, building blocks, layer attacks)
 ```
 
+**Ids are public.** Tab hashes, widget ids and question ids appear in links (`#frontend/widget:crp-simulator`,
+`#system-design/question:url-shortener`), so renaming one breaks links from other apps.
+
 ---
 
 ## 1. Node (`CATALOG.nodes[id]`)

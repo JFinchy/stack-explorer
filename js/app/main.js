@@ -22,10 +22,32 @@
     });
   }
 
-  function tabFromHash() {
-    var hsh = (location.hash || "").replace(/^#/, "");
-    var t = C.tabs.filter(function (x) { return x.hash && x.hash === hsh; })[0];
-    return t ? t.id : "start";
+  /* Addresses: #frontend, #frontend/widget:crp-simulator, #system-design/question:url-shortener.
+     An unknown target falls back to its tab, and an unknown tab to Start. */
+  function parseHash() {
+    var parts = (location.hash || "").replace(/^#/, "").split("/");
+    var t = C.tabs.filter(function (x) { return x.hash && x.hash === parts[0]; })[0];
+    if (!t) return { tab: "start" };
+    var m = parts.length === 2 && /^(widget|question):([a-z0-9-]+)$/.exec(parts[1]);
+    if (!m) return { tab: t.id };
+    var known = m[1] === "widget"
+      ? own(C.widgets, m[2]) && C.widgets[m[2]].tab === t.id
+      : t.id === "system-design" && own(C.questions, "q-" + m[2]);
+    return known ? { tab: t.id, target: { kind: m[1], id: m[2] } } : { tab: t.id };
+  }
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function openFromHash() { var p = parseHash(); App.switchTab(p.tab, { target: p.target }); }
+
+  function openTarget(tab, target) {
+    var el = target.kind === "widget"
+      ? panelOf(tab).querySelector('details.widget[data-widget="' + target.id + '"]')
+      : document.getElementById("q-" + target.id);
+    if (!el) return;
+    el.open = true;
+    if (App.updateSticky) App.updateSticky(); // this tab's own play bar counts too
+    el.scrollIntoView({ block: "start", behavior: "instant" });
+    var sum = el.querySelector("summary");
+    if (sum) sum.focus({ preventScroll: true });
   }
 
   App.switchTab = function (id, opts) {
@@ -34,7 +56,9 @@
     if (prev !== id && App.pauseAudio) App.pauseAudio();
     App.state.tab = id;
     var t = C.tabs.filter(function (x) { return x.id === id; })[0];
-    var want = t && t.hash ? "#" + t.hash : "";
+    var want = t && t.hash ? "#" + t.hash + (opts.target ? "/" + opts.target.kind + ":" + opts.target.id : "") : "";
+    // On reload the browser would restore the old scroll position over the link's target.
+    if ("scrollRestoration" in history) history.scrollRestoration = opts.target ? "manual" : "auto";
     if ((location.hash || "") !== want) {
       if (want) history.replaceState(null, "", want); else history.replaceState(null, "", location.pathname + location.search);
     }
@@ -50,6 +74,7 @@
     revealTab(id);
     if (opts.focus === "intro") { var h1 = panelOf(id).querySelector(".tab-intro h1"); if (h1) { h1.tabIndex = -1; h1.focus(); } }
     if (opts.scrollTo) { var el = document.getElementById(opts.scrollTo); if (el) { el.scrollIntoView({ block: "start" }); var hd = el.querySelector("h2"); if (hd) hd.focus({ preventScroll: true }); } }
+    if (opts.target) openTarget(id, opts.target);
   };
 
   // phones: the tabs are one swipeable row, so bring the selected one into it
@@ -114,7 +139,7 @@
       if (v && v.start && App.state.motion) v.start();
     });
     document.getElementById("index-open").addEventListener("click", function (e) { App.openIndex(e.currentTarget); });
-    root.addEventListener("hashchange", function () { App.switchTab(tabFromHash()); });
+    root.addEventListener("hashchange", openFromHash);
   }
 
   // Sticky offsets: the play bar sits under the top bar, and scroll-padding keeps focused controls out from under both.
@@ -131,6 +156,7 @@
       document.documentElement.style.setProperty("--topbar-h", tb + "px");
       document.documentElement.style.setProperty("--sticky-h", (stickyHeight() + 12) + "px");
     }
+    App.updateSticky = apply;
     apply();
     if (root.ResizeObserver && top) new ResizeObserver(apply).observe(top);
     root.addEventListener("resize", apply);
@@ -174,8 +200,8 @@
     views.start = App.startView(panelOf("start"));
     initControls();
     App.on(onChange);
-    App.switchTab(tabFromHash());
-    watchSticky();
+    watchSticky(); // before opening a deep link, which scrolls to just below the sticky bars
+    openFromHash();
     root.__stackExplorerReady = true;
   }
 

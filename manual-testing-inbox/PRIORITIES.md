@@ -25,6 +25,7 @@
 - [ ] Delivery tab: change flow, scenarios and widgets - see `delivery-tab.md`
 - [ ] System design architecture diagrams - see `sd-architecture-diagrams.md`
 - [ ] Mechanism widgets, private access, firewalls, IPv6 and Kafka - see `mechanisms-private-access.md`
+- [ ] Links to one widget or question, and the corrected URL shortener click counting - see `deep-links.md`
 
 ## Minor
 

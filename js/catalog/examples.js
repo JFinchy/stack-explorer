@@ -157,7 +157,7 @@
       stack: {
         picks: { client: "client-spa", realtime: "rt-short-polling", lb: "api-gateway", middle: "direct-to-service", compute: "lambda", queue: "sqs", cache: "dax", db: "dynamodb", ha: "ha-multi-region" },
         on: ["cloudfront", "waf"], off: [],
-        why: "Redirects are tiny key lookups, so a key-value store with a read-through cache fits, and CloudFront can cache popular redirects at the edge. Writes are low enough for Lambda behind API Gateway; click counts go to a queue so redirects never wait on analytics."
+        why: "Redirects are tiny key lookups, so a key-value store with a read-through cache fits, and CloudFront can cache popular redirects at the edge. Writes are low enough for Lambda behind API Gateway; clicks are counted from CloudFront's logs through a queue, so redirects answered at the edge still count and none waits on analytics."
       },
       blocks: [
         { id: "hot-keys", why: "A viral link gets millions of reads on one key; edge caching and DAX absorb them before they reach one DynamoDB partition." },
@@ -167,16 +167,17 @@
       ],
       tradeoffs: [
         { a: "Random codes", b: "Counter + base62", pickA: "When codes must not be guessable; handle rare collisions with a conditional write.", pickB: "When you want the shortest codes and can run a coordinated counter (or ranges handed to each server)." },
-        { a: "301 Moved Permanently", b: "302 Found", pickA: "When you want browsers and CDNs to cache the redirect and cut load.", pickB: "When every click must reach you for analytics, or the target may change." },
+        { a: "301 Moved Permanently", b: "302 Found", pickA: "When you want browsers and CDNs to cache the redirect and cut load.", pickB: "When you count clicks, or the target may change. Browsers must not cache it; CloudFront can, if you count from its logs." },
         { a: "Count clicks synchronously", b: "Queue clicks and aggregate", pickA: "Only at small scale, when exact real-time counts matter more than latency.", pickB: "Almost always: the redirect returns immediately and a consumer batches counts." }
       ],
       breaks: [
-        { title: "Hot keys", detail: "One celebrity link can send tens of thousands of reads per second to a single partition key.", mitigation: "Cache redirects at CloudFront with a short TTL, put DAX in front of DynamoDB, and return 301 where analytics allow." },
+        { title: "Hot keys", detail: "One celebrity link can send tens of thousands of reads per second to a single partition key.", mitigation: "Cache redirects at CloudFront with a short TTL, put DAX in front of DynamoDB, and return 301 for links whose clicks you don't count." },
+        { title: "Missing clicks", detail: "A redirect answered by CloudFront never reaches the API, so counting there misses clicks on exactly the most popular links.", mitigation: "Count from CloudFront's logs. They are best effort and can arrive late, so for an exact count send no-store on that link and count in the API." },
         { title: "Code collisions", detail: "Random 7-character codes eventually collide.", mitigation: "Write with a condition that the code does not already exist and retry with a new code on ConditionalCheckFailed." }
       ],
       ladder: [
         { users: "1K", changes: ["One Lambda function and one DynamoDB table on demand", "No cache needed; DynamoDB answers in single-digit milliseconds"] },
-        { users: "1M", changes: ["CloudFront caches popular redirects", "DAX in front of DynamoDB for hot links", "Clicks go to SQS and are counted in batches"] },
+        { users: "1M", changes: ["CloudFront caches popular redirects", "DAX in front of DynamoDB for hot links", "CloudFront logs land in S3, which notifies SQS; a consumer counts clicks in batches"] },
         { users: "100M", changes: ["DynamoDB global tables serve redirects from the nearest Region", "Pre-generated code ranges per writer to avoid collision retries", "Abuse detection and per-account rate limits at WAF"] }
       ]
     }
